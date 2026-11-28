@@ -1,0 +1,17 @@
+[project]
+name = "racing-dagger"
+version = "0.1.0"
+description = "Behavior cloning vs. DAgger label exchange rates on a 2D racing simulator"
+readme = "README.md"
+authors = [
+    { name = "Ishan Mukherjee", email = "ishanjmukherjee@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+racing-dagger = "racing_dagger:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
