@@ -19,3 +19,18 @@ uv run pytest
 ```bash
 uv run python -m racing_dagger.car --out outputs/car_demo.png   # steering arcs and noise drift
 ```
+
+## Track position and crashes
+
+`racing_dagger.tracking.Tracker` follows each car along its track. For each car it reports:
+- `s`: arc length along the centerline,
+- `lateral`: signed offset from the centerline, positive to the left,
+- `heading_error`: angle between the car and the centerline,
+- `progress`: distance driven along the centerline, which keeps counting past the start line, so laps are `progress / length`,
+- `off_track`: whether `|lateral|` exceeds half the track width.
+
+Each step searches only a small window of centerline points around the car's previous position. `TrackTensors` holds a track split as padded tensors.
+
+```bash
+uv run python -m racing_dagger.tracking --out outputs/tracking_demo.png   # crash points under constant steering
+```
