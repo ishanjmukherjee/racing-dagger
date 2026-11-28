@@ -11,3 +11,6 @@ wheels/
 
 # macOS
 .DS_Store
+
+# Generated figures, videos and run outputs
+outputs/
