@@ -68,12 +68,13 @@ def test_accepted_tracks_pass_checks(tracks):
 
 
 def test_rejects_sharp_and_overlapping_tracks():
+    strict = TrackConfig(min_radius=10.0)
     square = 50 * np.array([[1, 0], [0, 1], [-1, 0], [0, -1]], dtype=float)
-    assert rejection_reason(build_track(square, CONFIG), CONFIG) is None
+    assert rejection_reason(build_track(square, strict), strict) is None
 
     spike = square.copy()
     spike[0] = [5, 0]
-    assert rejection_reason(build_track(spike, CONFIG), CONFIG) == "too_sharp"
+    assert rejection_reason(build_track(spike, strict), strict) == "too_sharp"
 
     # A stadium whose straights are 11 m apart: every turn is legal, but the
     # straights are closer than width + clearance = 12 m.

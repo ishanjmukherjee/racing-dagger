@@ -52,7 +52,7 @@ class TrackConfig:
     radius_jitter: float = 0.45
     angle_jitter: float = 0.6
     width: float = 8.0
-    min_radius: float = 10.0
+    min_radius: float = 6.0
     clearance: float = 4.0
     spacing: float = 0.5
     max_attempts: int = 1000
