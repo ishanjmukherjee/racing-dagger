@@ -94,6 +94,28 @@ class TrackTensors:
     def max_points(self) -> int:
         return self.centerline.shape[1]
 
+    @property
+    def left(self) -> torch.Tensor:
+        """Left edge points, ``(K, M, 2)``. Entries past ``n_points`` are meaningless."""
+        return self.centerline + 0.5 * self.width[:, None, None] * self.normal
+
+    @property
+    def right(self) -> torch.Tensor:
+        """Right edge points, ``(K, M, 2)``."""
+        return self.centerline - 0.5 * self.width[:, None, None] * self.normal
+
+    def points_within(self, distance: float) -> int:
+        """Most centerline points spanned by moving ``distance`` meters inside any track.
+
+        The nearest centerline point moves fastest on the inside edge of the
+        tightest turn, ``r / (r - width / 2)`` times faster than the car.
+        """
+        max_curvature = self.curvature.abs().amax(dim=1)
+        edge_factor = 1.0 / (1.0 - max_curvature * self.width / 2)
+        if torch.any(edge_factor <= 0):
+            raise ValueError("a track turns tighter than half its width; the edge folds over")
+        return math.ceil((distance * edge_factor / self.ds).max().item())
+
 
 @dataclass(frozen=True)
 class TrackPosition:
@@ -114,12 +136,7 @@ class Tracker:
     def __init__(self, tracks: TrackTensors, max_step: float, extra_points: int = 2):
         """``max_step`` is the farthest a car can move in one step, in meters."""
         self.tracks = tracks
-        max_curvature = tracks.curvature.abs().amax(dim=1)
-        edge_factor = 1.0 / (1.0 - max_curvature * tracks.width / 2)
-        if torch.any(edge_factor <= 0):
-            raise ValueError("a track turns tighter than half its width; the edge folds over")
-        points_per_step = (max_step * edge_factor / tracks.ds).max().item()
-        self.window = math.ceil(points_per_step) + extra_points
+        self.window = tracks.points_within(max_step) + extra_points
         self.offsets = torch.arange(-self.window, self.window + 1, device=tracks.n_points.device)
 
     def locate(self, track_id: torch.Tensor, pos: torch.Tensor, heading: torch.Tensor) -> TrackPosition:

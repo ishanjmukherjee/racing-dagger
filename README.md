@@ -34,3 +34,11 @@ Each step searches only a small window of centerline points around the car's pre
 ```bash
 uv run python -m racing_dagger.tracking --out outputs/tracking_demo.png   # crash points under constant steering
 ```
+
+## Ray sensors
+
+`racing_dagger.sensors.RaySensor` gives the learner its observation: a fan of rays from the car, each reading the distance to the first track edge it hits. The defaults are 9 rays spread over 180° (-90° to +90° around the heading) with a 30 m range, and a ray that sees no edge reads exactly 30. `read(track_id, index, pos, heading)` returns a `(B, n_rays)` tensor in meters, ordered right to left. It takes `index` from the tracker and checks only edge segments within ray range of the car.
+
+```bash
+uv run python -m racing_dagger.sensors --out outputs/sensors_demo.png   # rays and readings for three cars
+```
