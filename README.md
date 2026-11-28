@@ -42,3 +42,13 @@ uv run python -m racing_dagger.tracking --out outputs/tracking_demo.png   # cras
 ```bash
 uv run python -m racing_dagger.sensors --out outputs/sensors_demo.png   # rays and readings for three cars
 ```
+
+## Expert
+
+`racing_dagger.expert.PurePursuitExpert` is the scripted expert. Each step it takes the point 6 m ahead of the car along the true centerline and steers onto the circle that leaves the car along its heading and passes through that point. `act(position, car)` takes the tracker's `TrackPosition` and the `CarState` and returns commands in [-1, 1]. The expert never reads the ray sensors. `run_laps` drives cars with the expert from the start line and reports crashes, laps and sideways offsets.
+
+The calibration tool sweeps lookahead and steering noise and reports the crash-free lap rate:
+
+```bash
+uv run python -m racing_dagger.expert --out outputs/expert_calibration   # results.json and calibration.png
+```
