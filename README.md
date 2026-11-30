@@ -52,3 +52,17 @@ The calibration tool sweeps lookahead and steering noise and reports the crash-f
 ```bash
 uv run python -m racing_dagger.expert --out outputs/expert_calibration   # results.json and calibration.png
 ```
+
+## Rollouts and labeled data
+
+`racing_dagger.rollout` drives cars with any policy and records what the learner saw alongside the expert's label for each state. Behavior cloning, DAgger and evaluation all use it.
+
+`RacingEnv` puts the car, tracker, ray sensors and expert together on one set of tracks. The learner's observation is the ray distances divided by their range, then the current wheel angle divided by `max_steer`, and optionally the previous executed command (`ObsConfig`).
+
+`rollout(env, policy, ...)` drives a batch of cars until each crashes, finishes `max_laps` or runs out of steps. With no policy the expert drives. With a policy, `beta` is the per-step probability of executing the expert's label instead. A crashed car is frozen and records nothing more, so every label comes from a state on the track. Each car reports whether it crashed, how far it got, and the squared error between the learner's commands and the expert's labels on the states it visited.
+
+`collect(env, n_labels, horizon, policy=None, ...)` returns exactly `n_labels` labels from rollouts that start at random points on random tracks, and counts the environment steps it took. Without a policy that is behavior-cloning data; with the learner and `beta=0` it is one DAgger round.
+
+```bash
+uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert vs. a hand-written ray policy
+```
