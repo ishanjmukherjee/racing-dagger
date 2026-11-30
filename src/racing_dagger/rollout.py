@@ -240,15 +240,16 @@ class Rollout:
         """Mean squared error of the learner against the expert over all steps driven."""
         return (self.sq_error.sum() / self.steps.sum().clamp(min=1)).item()
 
-    def labeled(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """Observations ``(N, obs_dim)`` and expert labels ``(N,)`` of every step driven.
+    def labeled(self) -> Dataset:
+        """Observations and expert labels of every step driven, with each car as an episode.
 
-        Ordered car by car, and in time within each car.
+        Ordered car by car, and in time within each car. Episode ``i`` is car ``i``.
         """
         if self.obs is None:
             raise ValueError("rollout was run without record_labels")
         active = self.active.T
-        return self.obs.transpose(0, 1)[active], self.label.T[active]
+        episode = torch.arange(active.shape[0], device=active.device)[:, None].expand_as(active)
+        return Dataset(self.obs.transpose(0, 1)[active], self.label.T[active], episode[active])
 
 
 def rollout(
@@ -372,17 +373,41 @@ def _where(mask: torch.Tensor, a, b):
 
 @dataclass(frozen=True)
 class Dataset:
-    """Observations ``(N, obs_dim)`` and the expert's labels ``(N,)``."""
+    """Observations ``(N, obs_dim)``, the expert's labels ``(N,)``, and the episode of each label.
+
+    ``episode`` is ``(N,)`` and identifies the rollout a label came from.
+    Consecutive steps of one rollout are nearly identical, so anything that
+    holds data out, such as a validation split, must hold out whole episodes.
+    """
 
     obs: torch.Tensor
     label: torch.Tensor
+    episode: torch.Tensor
 
     def __len__(self) -> int:
         return self.label.shape[0]
 
+    @property
+    def n_episodes(self) -> int:
+        return int(self.episode.unique().numel())
+
+    def select(self, index: torch.Tensor | slice) -> Dataset:
+        return Dataset(self.obs[index], self.label[index], self.episode[index])
+
+    def to(self, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> Dataset:
+        return Dataset(self.obs.to(device, dtype), self.label.to(device, dtype), self.episode.to(device))
+
     @staticmethod
     def concat(parts: list[Dataset]) -> Dataset:
-        return Dataset(torch.cat([p.obs for p in parts]), torch.cat([p.label for p in parts]))
+        """Join datasets, renumbering episodes so no two parts share one."""
+        episodes, offset = [], 0
+        for p in parts:
+            episodes.append(p.episode + offset)
+            if len(p):
+                offset += int(p.episode.max().item()) + 1
+        return Dataset(
+            torch.cat([p.obs for p in parts]), torch.cat([p.label for p in parts]), torch.cat(episodes)
+        )
 
 
 @dataclass(frozen=True)
@@ -430,15 +455,14 @@ def collect(
             env, policy, track_id, s, lateral, heading,
             max_steps=horizon, beta=beta, generator=generator, record_labels=True,
         )
-        obs, label = result.labeled()
-        parts.append(Dataset(obs, label))
-        have += len(label)
+        part = result.labeled()
+        parts.append(part)
+        have += len(part)
         env_steps += result.env_steps
         n_rollouts += n
         n_crashed += int(result.crashed.sum().item())
         sq_error += result.sq_error.sum().item()
-    data = Dataset.concat(parts)
-    data = Dataset(data.obs[:n_labels], data.label[:n_labels])
+    data = Dataset.concat(parts).select(slice(0, n_labels))
     mse = sq_error / env_steps if policy is not None else math.nan
     return Collection(data=data, env_steps=env_steps, n_rollouts=n_rollouts, n_crashed=n_crashed, learner_mse=mse)
 

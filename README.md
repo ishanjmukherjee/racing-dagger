@@ -61,7 +61,7 @@ uv run python -m racing_dagger.expert --out outputs/expert_calibration   # resul
 
 `rollout(env, policy, ...)` drives a batch of cars until each crashes, finishes `max_laps` or runs out of steps. With no policy the expert drives. With a policy, `beta` is the per-step probability of executing the expert's label instead. A crashed car is frozen and records nothing more, so every label comes from a state on the track. Each car reports whether it crashed, how far it got, and the squared error between the learner's commands and the expert's labels on the states it visited.
 
-`collect(env, n_labels, horizon, policy=None, ...)` returns exactly `n_labels` labels from rollouts that start at random points on random tracks, and counts the environment steps it took. Without a policy that is behavior-cloning data; with the learner and `beta=0` it is one DAgger round.
+`collect(env, n_labels, horizon, policy=None, ...)` returns exactly `n_labels` labels from rollouts that start at random points on random tracks, and counts the environment steps it took. Each label carries the id of the rollout it came from, so held-out data can be split by whole rollouts. Without a policy that is behavior-cloning data; with the learner and `beta=0` it is one DAgger round.
 
 ```bash
 uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert vs. a hand-written ray policy

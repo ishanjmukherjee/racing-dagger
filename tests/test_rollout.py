@@ -6,6 +6,7 @@ import torch
 from racing_dagger.car import CarConfig
 from racing_dagger.expert import run_laps
 from racing_dagger.rollout import (
+    Dataset,
     ObsConfig,
     RacingEnv,
     StartConfig,
@@ -134,17 +135,28 @@ def test_crashed_cars_stop_and_record_nothing(track_set):
     for i in range(20):
         k = int(result.crash_step[i])
         assert torch.all(result.pos[k:, i] == result.pos[k, i]), "position frozen after the crash"
-    obs, label = result.labeled()
-    assert len(label) == result.env_steps == len(obs)
+    data = result.labeled()
+    assert len(data) == result.env_steps == len(data.obs)
 
 
-def test_labeled_is_car_major(track_set):
+def test_labeled_is_car_major_with_cars_as_episodes(track_set):
     env = make_env(track_set)
     track_id, s, lateral, heading = sample_starts(env, 5, generator=gen())
     result = rollout(env, full_left, track_id, s, lateral, heading, max_steps=400, record_labels=True)
-    _, label = result.labeled()
+    data = result.labeled()
     first = int(result.steps[0])
-    torch.testing.assert_close(label[:first], result.label[:first, 0])
+    torch.testing.assert_close(data.label[:first], result.label[:first, 0])
+    torch.testing.assert_close(torch.bincount(data.episode, minlength=5), result.steps)
+
+
+def test_concat_keeps_episodes_apart():
+    def part(episodes):
+        e = torch.tensor(episodes)
+        return Dataset(torch.zeros(len(e), 3), torch.zeros(len(e)), e)
+
+    joined = Dataset.concat([part([0, 0, 1]), part([]), part([0, 2, 2])])
+    assert joined.episode.tolist() == [0, 0, 1, 2, 4, 4]
+    assert joined.n_episodes == 4
 
 
 def test_max_laps_stops_cars(track_set):
@@ -163,6 +175,11 @@ def test_collect_returns_exactly_n_labels(track_set):
     assert len(expert.data) == 1234 and expert.data.obs.shape == (1234, env.obs_dim)
     assert expert.n_rollouts == 13 and expert.env_steps == 1300
     assert math.isnan(expert.learner_mse)
+    # One episode per rollout, contiguous, at most a horizon long; the last is cut short.
+    assert expert.data.n_episodes == 13
+    assert torch.all(expert.data.episode.diff() >= 0)
+    counts = torch.bincount(expert.data.episode)
+    assert counts[:-1].tolist() == [100] * 12 and counts[-1] == 34
 
     crashing = collect(env, 1000, horizon=400, policy=full_left, generator=gen())
     assert len(crashing.data) == 1000
