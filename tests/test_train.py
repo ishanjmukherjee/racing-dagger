@@ -1,0 +1,100 @@
+import math
+
+import pytest
+import torch
+
+from racing_dagger.policy import MLPPolicy, PolicyConfig
+from racing_dagger.rollout import Dataset
+from racing_dagger.train import TrainConfig, clipped_mse, split_by_episode, train
+
+
+def synthetic(n_episodes=40, per_episode=50, obs_dim=10, seed=0):
+    """A smooth target in [-1, 1] of random observations, grouped into episodes."""
+    g = torch.Generator().manual_seed(seed)
+    n = n_episodes * per_episode
+    obs = torch.rand(n, obs_dim, generator=g)
+    w = torch.randn(obs_dim, generator=g)
+    label = torch.tanh(2 * torch.sin(3 * obs @ w))
+    episode = torch.arange(n_episodes).repeat_interleave(per_episode)
+    return Dataset(obs, label, episode)
+
+
+@pytest.mark.parametrize("depth", [0, 1, 3])
+def test_param_count_and_output_shape(depth):
+    config = PolicyConfig(width=32, depth=depth)
+    policy = MLPPolicy(11, config)
+    assert policy.n_params == config.n_params(11)
+    out = policy(torch.rand(7, 11, dtype=torch.float64))
+    assert out.shape == (7,) and out.dtype == torch.float32
+
+
+def test_linear_policy_has_no_hidden_layer():
+    policy = MLPPolicy(10, PolicyConfig(depth=0))
+    assert len(policy.net) == 1 and policy.n_params == 11
+
+
+def test_save_and_load_round_trip(tmp_path):
+    policy = MLPPolicy(10, PolicyConfig(width=16, depth=2, activation="tanh"))
+    policy.save(tmp_path / "p.pt")
+    loaded = MLPPolicy.load(tmp_path / "p.pt")
+    x = torch.rand(5, 10)
+    torch.testing.assert_close(loaded(x), policy(x))
+    assert loaded.config == policy.config
+
+
+def test_split_holds_out_whole_episodes():
+    data = synthetic(n_episodes=40)
+    train_set, val_set = split_by_episode(data, 0.1, torch.Generator().manual_seed(0))
+    assert val_set.n_episodes == 4 and train_set.n_episodes == 36
+    assert not set(train_set.episode.tolist()) & set(val_set.episode.tolist())
+    assert len(train_set) + len(val_set) == len(data)
+    again, _ = split_by_episode(data, 0.1, torch.Generator().manual_seed(0))
+    torch.testing.assert_close(again.episode, train_set.episode)
+
+
+def test_split_needs_two_episodes():
+    tiny = synthetic(n_episodes=2)
+    train_set, val_set = split_by_episode(tiny, 0.1, torch.Generator().manual_seed(0))
+    assert train_set.n_episodes == val_set.n_episodes == 1
+    with pytest.raises(ValueError):
+        split_by_episode(synthetic(n_episodes=1), 0.1, torch.Generator().manual_seed(0))
+
+
+def test_clipped_mse_clips_like_rollout():
+    policy = MLPPolicy(3, PolicyConfig(depth=0))
+    with torch.no_grad():
+        policy.net[0].weight.zero_()
+        policy.net[0].bias.fill_(5.0)
+    data = Dataset(torch.zeros(4, 3), torch.tensor([1.0, 0.0, -1.0, 0.5]), torch.arange(4))
+    assert clipped_mse(policy, data) == pytest.approx((0 + 1 + 4 + 0.25) / 4)
+
+
+def test_overfits_a_small_dataset():
+    data = synthetic(n_episodes=10, per_episode=30)
+    config = TrainConfig(max_steps=4000, eval_every=4000, patience=1, lr=3e-3)
+    result = train(data, PolicyConfig(width=128, depth=2), config)
+    assert result.train_mse < 2e-3, result.train_mse
+    assert result.steps == 4000
+
+
+def test_returns_the_best_checkpoint_and_is_deterministic():
+    data = synthetic()
+    config = TrainConfig(max_steps=3000, eval_every=100, patience=5)
+    a = train(data, PolicyConfig(width=32), config)
+    b = train(data, PolicyConfig(width=32), config)
+    vals = [h["val_mse"] for h in a.history]
+    assert a.val_mse == min(vals)
+    assert a.best_step == a.history[vals.index(min(vals))]["step"]
+    _, val_set = split_by_episode(data, config.val_fraction, torch.Generator().manual_seed(config.seed))
+    assert clipped_mse(a.policy, val_set) == pytest.approx(a.val_mse)
+    assert a.val_mse == b.val_mse and a.steps == b.steps
+
+
+def test_early_stopping_stops_before_max_steps():
+    # Labels that are pure noise: validation error cannot improve for long.
+    g = torch.Generator().manual_seed(1)
+    data = Dataset(torch.rand(2000, 5, generator=g), torch.rand(2000, generator=g) * 2 - 1, torch.arange(2000) // 50)
+    result = train(data, PolicyConfig(width=64), TrainConfig(max_steps=50_000, eval_every=50, patience=5))
+    assert result.steps < 50_000
+    assert result.steps - result.best_step == 5 * 50
+    assert not math.isnan(result.val_mse)

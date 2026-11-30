@@ -66,3 +66,17 @@ uv run python -m racing_dagger.expert --out outputs/expert_calibration   # resul
 ```bash
 uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert vs. a hand-written ray policy
 ```
+
+## Learner and training
+
+`racing_dagger.policy.MLPPolicy` maps the observation to one steering command: `depth` hidden layers of `width` units and a linear output (`PolicyConfig`). `depth=0` gives a linear policy. The output is unclipped; `rollout` and the validation error clip it to [-1, 1].
+
+`racing_dagger.train.train(data, policy_config, train_config)` fits a fresh policy with one fixed recipe, used for behavior cloning and every DAgger round at every label budget:
+
+- hold out 10% of the rollouts, at least one, for validation. Whole rollouts are held out because consecutive steps are near-duplicates,
+- AdamW at a constant learning rate of 1e-3 on batches of 256, mean squared error on the expert's labels,
+- evaluate validation error every 250 steps, stop after 20 evaluations without improvement or 100k steps, and return the best checkpoint.
+
+```bash
+uv run python -m racing_dagger.train --labels 100000 --noise 0.3 --out outputs/bc   # BC, then drive on test tracks
+```
