@@ -113,3 +113,36 @@ def test_learning_rate_follows_a_cosine_to_zero_at_max_steps():
     assert lrs[0] == 1e-3 and lrs[-1] < 1e-9
     assert all(a >= b for a, b in zip(lrs, lrs[1:]))
     assert lrs[len(lrs) // 2] == pytest.approx(0.5e-3, rel=0.02)
+
+
+def test_driving_selector_picks_the_highest_scoring_checkpoint():
+    data = synthetic()
+    calls = []
+
+    def selector(policy):
+        calls.append(None)
+        return 5.0 if len(calls) == 2 else 1.0
+
+    config = TrainConfig(max_steps=3000, min_steps=3000, eval_every=500, select_every=1000)
+    result = train(data, PolicyConfig(width=16), config, selector=selector)
+    scored = {h["step"]: h["drive_score"] for h in result.history if "drive_score" in h}
+    assert sorted(scored)[:3] == [1000, 2000, 3000]
+    assert result.selection == "driving" and result.best_step == 2000 and result.drive_score == 5.0
+    assert result.val_mse == next(h["val_mse"] for h in result.history if h["step"] == 2000)
+
+
+def test_driving_ties_go_to_lower_validation_error():
+    data = synthetic()
+    config = TrainConfig(max_steps=3000, min_steps=3000, eval_every=500, select_every=1000)
+    result = train(data, PolicyConfig(width=16), config, selector=lambda policy: 7.0)
+    scored = [h for h in result.history if "drive_score" in h]
+    assert result.val_mse == min(h["val_mse"] for h in scored)
+    # The lowest-validation checkpoint is always among those scored.
+    assert result.val_best_step in {h["step"] for h in scored}
+
+
+def test_without_a_selector_nothing_changes():
+    data = synthetic()
+    result = train(data, PolicyConfig(width=16), TrainConfig(max_steps=1000, min_steps=1000, eval_every=250))
+    assert result.selection == "validation" and math.isnan(result.drive_score)
+    assert result.best_step == result.val_best_step

@@ -96,3 +96,41 @@ def evaluate(
         "steps": result.steps.cpu().numpy(),
     }
     return summary, per_car
+
+
+class DrivingSelector:
+    """Scores a policy by how far it drives, for choosing among training checkpoints.
+
+    ``n_cars`` cars start from fixed random points on ``track_ids`` (held-out
+    training tracks, never used to collect data) and drive for at most
+    ``steps`` steps. The score is the mean distance driven along the
+    centerline before crashing or running out of steps, in meters. The same
+    starts and random numbers are used for every call, so checkpoints are
+    compared on identical drives. Scoring costs simulator steps but no expert
+    labels.
+    """
+
+    def __init__(
+        self,
+        env: RacingEnv,
+        track_ids: torch.Tensor,
+        n_cars: int = 64,
+        steps: int = 400,
+        seed: int = 0,
+    ):
+        self.env = env
+        self.steps = steps
+        self.seed = seed
+        self.starts = sample_starts(env, n_cars, generator=torch.Generator().manual_seed(seed), track_ids=track_ids)
+
+    @property
+    def max_score(self) -> float:
+        return self.steps * self.env.car_config.step_length
+
+    def __call__(self, policy: Policy) -> float:
+        track_id, s, lateral, heading = self.starts
+        result = rollout(
+            self.env, policy, track_id, s, lateral, heading,
+            max_steps=self.steps, generator=torch.Generator().manual_seed(self.seed + 1),
+        )
+        return result.progress.mean().item()

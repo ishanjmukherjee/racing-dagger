@@ -33,15 +33,16 @@ import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 import torch
 
 from racing_dagger.car import CarConfig
-from racing_dagger.evaluate import evaluate
+from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
 from racing_dagger.rollout import Collection, Dataset, RacingEnv, StartConfig, collect
-from racing_dagger.train import TrainConfig, TrainResult, train
+from racing_dagger.train import TrainConfig, TrainResult, selection_split, train
 
 
 def split_evenly(total: int, parts: int) -> list[int]:
@@ -90,8 +91,14 @@ def dagger(
     starts: StartConfig = StartConfig(),
     generator: torch.Generator | None = None,
     device: torch.device | str | None = None,
+    track_ids: torch.Tensor | None = None,
+    selector: Callable[[MLPPolicy], float] | None = None,
 ) -> DaggerResult:
-    """Run DAgger with ``n_labels`` expert labels split evenly over ``rounds`` rounds."""
+    """Run DAgger with ``n_labels`` expert labels split evenly over ``rounds`` rounds.
+
+    Rollouts start on ``track_ids`` if given. ``selector``, if given, is passed
+    to every round's training to choose its checkpoint by driving.
+    """
     parts: list[Dataset] = []
     records: list[dict] = []
     policy: MLPPolicy | None = None
@@ -103,11 +110,11 @@ def dagger(
         part = collect(
             env, n, horizon,
             policy=policy, beta=None if policy is None else 0.0,
-            starts=starts, generator=generator,
+            starts=starts, generator=generator, track_ids=track_ids,
         )
         seconds = time.perf_counter() - start
         parts.append(part.data)
-        result = train(Dataset.concat(parts), policy_config, train_config, device)
+        result = train(Dataset.concat(parts), policy_config, train_config, device, selector)
         policy = result.policy
         records.append(_round_record(i, part, result, seconds))
         env_steps += part.env_steps
@@ -137,6 +144,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
+    parser.add_argument(
+        "--select-tracks", type=int, default=100,
+        help="hold out this many training tracks to choose checkpoints by driving; 0 chooses by validation error",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--eval-cars", type=int, default=500)
     parser.add_argument("--eval-laps", type=float, default=1.0)
@@ -148,11 +159,12 @@ def main(argv: list[str] | None = None) -> None:
     train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
     test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
     gen = torch.Generator().manual_seed(args.seed)
+    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
 
     run = dagger(
         train_env, args.labels, args.rounds, args.horizon,
         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
-        generator=gen, device=args.device,
+        generator=gen, device=args.device, track_ids=track_ids, selector=selector,
     )
     eval_summary, per_car = evaluate(test_env, run.policy, args.eval_cars, args.eval_laps, gen)
     report = {

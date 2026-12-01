@@ -18,7 +18,8 @@ from how each was tuned. The recipe:
   the network whenever it is the lowest so far,
 * stop once validation error has not improved for ``patience`` evaluations,
   but never before ``min_steps``,
-* return the copy with the lowest validation error.
+* return the copy with the lowest validation error, or, when a driving
+  selector is given, the checkpoint that drives best (see below).
 
 The stopping rule was chosen from full-length runs at 3k and 10k labels on
 tracks 4, 3 and 2 m wide. Validation error keeps improving slowly as the
@@ -35,6 +36,17 @@ expert visits.
 
 The budget is in gradient steps, not epochs, so small datasets are not
 trained for fewer steps than large ones.
+
+Choosing a checkpoint by driving. Validation error measures imitation on the
+states in the data, which for behavior cloning are only the expert's states.
+At 2 m wide, long training on large budgets kept lowering it while the
+policy's error on its own states and its crash rate rose sharply, so the
+lowest-validation checkpoint can be one that drives worst. With
+``selector``, a callable scoring a policy by how far it drives (see
+``evaluate.DrivingSelector``), training scores the network every
+``select_every`` steps (at the first evaluation past each multiple), at the last step, and at the lowest-validation
+checkpoint, and returns the highest-scoring one, breaking ties by lower
+validation error. Stopping is unchanged.
 """
 
 from __future__ import annotations
@@ -45,12 +57,13 @@ import math
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 import torch
 
 from racing_dagger.car import CarConfig
-from racing_dagger.evaluate import evaluate
+from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
 from racing_dagger.rollout import Dataset, RacingEnv, StartConfig, collect, ray_balance_policy
 
@@ -64,14 +77,15 @@ class TrainConfig:
     min_steps: int = 20_000
     eval_every: int = 250
     patience: int = 40
+    select_every: int = 10_000
     val_fraction: float = 0.1
     seed: int = 0
 
     def __post_init__(self) -> None:
         if not 0 < self.val_fraction < 1:
             raise ValueError("val_fraction must be in (0, 1)")
-        if min(self.batch_size, self.max_steps, self.eval_every, self.patience) < 1:
-            raise ValueError("batch_size, max_steps, eval_every and patience must be positive")
+        if min(self.batch_size, self.max_steps, self.eval_every, self.patience, self.select_every) < 1:
+            raise ValueError("batch_size, max_steps, eval_every, patience and select_every must be positive")
         if not 0 <= self.min_steps <= self.max_steps:
             raise ValueError("min_steps must be in [0, max_steps]")
 
@@ -82,9 +96,12 @@ class TrainResult:
 
     ``train_mse`` and ``val_mse`` are the clipped errors of the returned
     network, the one from ``best_step``. ``steps`` is how many gradient
-    steps ran before stopping. ``history`` has one entry per
-    evaluation, with the mean training loss since the previous evaluation
-    and the learning rate at that step.
+    steps ran before stopping. ``selection`` is ``"validation"`` or
+    ``"driving"``; with driving, ``drive_score`` is the returned network's
+    score and ``val_best_step`` the lowest-validation checkpoint, which may
+    differ from ``best_step``. ``history`` has one entry per evaluation, with
+    the mean training loss since the previous evaluation, the learning rate,
+    and the driving score where one was taken.
     """
 
     policy: MLPPolicy
@@ -98,6 +115,9 @@ class TrainResult:
     n_train_episodes: int
     n_val_episodes: int
     history: list[dict] = field(repr=False)
+    selection: str = "validation"
+    drive_score: float = math.nan
+    val_best_step: int = 0
 
     def summary(self) -> dict:
         out = {k: v for k, v in asdict(self).items() if k not in ("policy", "history")}
@@ -133,6 +153,7 @@ def train(
     policy_config: PolicyConfig = PolicyConfig(),
     config: TrainConfig = TrainConfig(),
     device: torch.device | str | None = None,
+    selector: Callable[[MLPPolicy], float] | None = None,
 ) -> TrainResult:
     """Fit a fresh policy to ``data`` with the fixed recipe."""
     start = time.perf_counter()
@@ -155,6 +176,30 @@ def train(
 
     def snapshot() -> dict[str, torch.Tensor]:
         return {k: v.detach().clone() for k, v in policy.state_dict().items()}
+
+    # Driving selection: the best (score, -val) checkpoint seen, and steps already scored.
+    chosen: tuple[float, float, int, dict[str, torch.Tensor]] | None = None
+    scored: set[int] = set()
+    next_select = config.select_every
+
+    def consider(at: int, val: float, state: dict[str, torch.Tensor] | None = None) -> None:
+        nonlocal chosen
+        if at in scored:
+            return
+        scored.add(at)
+        if state is not None:
+            current = snapshot()
+            policy.load_state_dict(state)
+        policy.eval()
+        score = selector(policy)
+        candidate = (score, -val, at, snapshot())
+        if state is not None:
+            policy.load_state_dict(current)
+        policy.train()
+        # Every scored step is an evaluation step, so it already has a history entry.
+        next(h for h in reversed(history) if h["step"] == at)["drive_score"] = score
+        if chosen is None or candidate[:2] > chosen[:2]:
+            chosen = candidate
 
     best_val, best_step, best_state = clipped_mse(policy, val_set), 0, snapshot()
     history = [{"step": 0, "train_loss": math.nan, "val_mse": best_val, "lr": config.lr}]
@@ -191,6 +236,9 @@ def train(
             )
             running.zero_()
             since_eval = 0
+            if selector is not None and step >= next_select:
+                consider(step, val)
+                next_select += config.select_every
             if val < best_val:
                 best_val, best_step, best_state = val, step, snapshot()
                 bad_evals = 0
@@ -198,6 +246,14 @@ def train(
                 bad_evals += 1
                 if bad_evals >= config.patience and step >= config.min_steps:
                     break
+
+    selection, drive_score, val_best_step = "validation", math.nan, best_step
+    if selector is not None:
+        last_val = next(h["val_mse"] for h in reversed(history) if h["step"] == step and "val_mse" in h)
+        consider(step, last_val)
+        consider(best_step, best_val, best_state)
+        drive_score, neg_val, best_step, best_state = chosen
+        best_val, selection = -neg_val, "driving"
 
     policy.load_state_dict(best_state)
     policy.eval()
@@ -213,7 +269,28 @@ def train(
         n_train_episodes=train_set.n_episodes,
         n_val_episodes=val_set.n_episodes,
         history=history,
+        selection=selection,
+        drive_score=drive_score,
+        val_best_step=val_best_step,
     )
+
+
+def selection_split(
+    env: RacingEnv, n_select: int, seed: int
+) -> tuple[torch.Tensor | None, DrivingSelector | None]:
+    """Hold out the last ``n_select`` training tracks for choosing checkpoints by driving.
+
+    Returns the tracks data collection may use and a selector scoring
+    policies on the held-out ones. With ``n_select = 0``, every track is
+    usable and checkpoints are chosen by validation error.
+    """
+    if n_select <= 0:
+        return None, None
+    k = env.tracks.n_tracks
+    if n_select >= k:
+        raise ValueError(f"cannot hold out {n_select} of {k} training tracks")
+    held_out = torch.arange(k - n_select, k, device=env.device)
+    return torch.arange(k - n_select, device=env.device), DrivingSelector(env, held_out, seed=seed)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -233,6 +310,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
+    parser.add_argument(
+        "--select-tracks", type=int, default=100,
+        help="hold out this many training tracks to choose checkpoints by driving; 0 chooses by validation error",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--eval-cars", type=int, default=500)
     parser.add_argument("--eval-laps", type=float, default=1.0)
@@ -244,15 +325,16 @@ def main(argv: list[str] | None = None) -> None:
     train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
     test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
     gen = torch.Generator().manual_seed(args.seed)
+    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
 
     t0 = time.perf_counter()
     expert = collect(
         train_env, args.labels, args.horizon,
-        starts=StartConfig(args.start_lateral, args.start_heading), generator=gen,
+        starts=StartConfig(args.start_lateral, args.start_heading), generator=gen, track_ids=track_ids,
     )
     collect_seconds = time.perf_counter() - t0
     train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed)
-    result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device)
+    result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device, selector)
 
     # The hand-written ray policy on the same validation states, as a reference point.
     _, val_set = split_by_episode(expert.data, train_config.val_fraction, torch.Generator().manual_seed(args.seed))

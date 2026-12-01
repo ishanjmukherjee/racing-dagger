@@ -71,3 +71,25 @@ def test_crash_turn_radius_looks_back_over_the_window(env):
     assert radius[1].item() == pytest.approx(tight)
     expected = 1 / curvature[[(apex + after[2] - j) % n for j in range(int(10 / t.ds[k]) + 1)]].max().item()
     assert radius[2].item() == pytest.approx(expected)
+
+
+def test_driving_selector_is_deterministic_and_bounded(env):
+    from racing_dagger.evaluate import DrivingSelector
+
+    selector = DrivingSelector(env, torch.tensor([4, 5]), n_cars=16, steps=100)
+    assert set(selector.starts[0].tolist()) <= {4, 5}
+    # Driving straight ahead covers some distance; full lock crashes almost at once.
+    full = selector(lambda obs: torch.zeros(obs.shape[0], dtype=obs.dtype))
+    again = selector(lambda obs: torch.zeros(obs.shape[0], dtype=obs.dtype))
+    assert full == again
+    crash = selector(full_left)
+    assert 0 <= crash < full <= selector.max_score + 1e-6
+
+
+def test_selection_split_holds_out_the_last_tracks(env):
+    from racing_dagger.train import selection_split
+
+    usable, selector = selection_split(env, 2, seed=0)
+    assert usable.tolist() == [0, 1, 2, 3]
+    assert set(selector.starts[0].tolist()) <= {4, 5}
+    assert selection_split(env, 0, seed=0) == (None, None)

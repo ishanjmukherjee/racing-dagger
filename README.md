@@ -91,6 +91,8 @@ uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert
 
 `racing_dagger.evaluate.evaluate(env, policy, n_cars, laps)` drives a policy from random starts on held-out tracks. It reports the crash-free rate with its binomial standard error, the distribution of distance driven (mean, median, 10th and 90th percentiles), the learner's error against the expert on the states it visited, and where crashes happen: the tightest turn radius within 10 m before each crash. Per-car results are kept too.
 
+**Choosing checkpoints by driving.** Validation error only measures imitation on states in the data, which for behavior cloning are the expert's. At 2 m wide, long training on large budgets kept lowering it while the policy drove worse and worse, so the lowest-validation checkpoint could be one of the worst drivers. By default, both training commands now hold out the last 100 of the 1000 training tracks (`--select-tracks 100`; data collection uses the other 900) and pass `train` an `evaluate.DrivingSelector`. It drives 64 cars for 400 steps from fixed starts on the held-out tracks and scores mean distance before crashing. Training scores the network every 10k steps, at the last step and at the lowest-validation checkpoint, and returns the best driver, breaking ties by validation error. This costs simulator steps but no expert labels, and DAgger's rounds use the same rule. `--select-tracks 0` restores choosing by validation error.
+
 The training command collects expert data in 50-step rollouts by default, trains, evaluates 500 cars for 1 lap, and writes `report.json`, `eval_cars.npz`, `policy.pt` and `curve.png`.
 
 ```bash

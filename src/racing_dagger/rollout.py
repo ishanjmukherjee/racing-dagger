@@ -439,10 +439,12 @@ def collect(
     starts: StartConfig = StartConfig(),
     batch_size: int = 1024,
     generator: torch.Generator | None = None,
+    track_ids: torch.Tensor | None = None,
 ) -> Collection:
     """Exactly ``n_labels`` expert labels from rollouts of at most ``horizon`` steps.
 
-    Each rollout starts at a pose drawn by ``sample_starts``. Batches of
+    Each rollout starts at a pose drawn by ``sample_starts``, on one of
+    ``track_ids`` if given, else on any track. Batches of
     rollouts run until enough labels exist, and the last rollout's labels
     are cut off at ``n_labels``. A learner that crashes produces fewer
     labels per rollout, so it takes more rollouts.
@@ -454,7 +456,7 @@ def collect(
     sq_error = 0.0
     while have < n_labels:
         n = min(batch_size, math.ceil((n_labels - have) / horizon))
-        track_id, s, lateral, heading = sample_starts(env, n, starts, generator)
+        track_id, s, lateral, heading = sample_starts(env, n, starts, generator, track_ids)
         result = rollout(
             env, policy, track_id, s, lateral, heading,
             max_steps=horizon, beta=beta, generator=generator, record_labels=True,
