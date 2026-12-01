@@ -10,20 +10,31 @@ from how each was tuned. The recipe:
   examples into validation,
 * initialize the network from ``seed``,
 * minimize mean squared error between the network's output and the labels
-  with AdamW at a constant learning rate, on minibatches drawn without
-  replacement and reshuffled every epoch,
-* every ``eval_every`` steps, measure validation error, and stop once it has
-  not improved for ``patience`` evaluations or after ``max_steps`` steps,
-* return the network from the evaluation with the lowest validation error.
+  with AdamW for at most ``max_steps`` gradient steps, on minibatches drawn
+  without replacement and reshuffled every epoch. The learning rate starts
+  at ``lr`` and follows a cosine down to zero at ``max_steps``, so late
+  checkpoints are settled rather than noisy,
+* every ``eval_every`` steps, measure validation error, and keep a copy of
+  the network whenever it is the lowest so far,
+* stop once validation error has not improved for ``patience`` evaluations,
+  but never before ``min_steps``,
+* return the copy with the lowest validation error.
+
+The stopping rule was chosen from full-length runs at 3k and 10k labels on
+tracks 4, 3 and 2 m wide. Validation error keeps improving slowly as the
+learning rate decays, with the best checkpoint anywhere from step 16k to
+95k. A patience of 5k steps stopped too soon (median 1.3x, worst 2.5x the
+full run's best validation error). The default 10k steps matched the full
+run's best in the median run, was at worst 1.5x off, and stopped at about
+62k steps on average.
 
 Validation error clips the network's output to [-1, 1] as ``rollout`` does,
 so it measures the same imitation error that ``rollout`` reports on the
 learner's own states. On behavior-cloning data it is the error on states the
 expert visits.
 
-The step budget is in gradient steps, not epochs, so small datasets are not
-trained for fewer steps than large ones; early stopping decides how long each
-run needs.
+The budget is in gradient steps, not epochs, so small datasets are not
+trained for fewer steps than large ones.
 """
 
 from __future__ import annotations
@@ -35,19 +46,13 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from racing_dagger.car import CarConfig
+from racing_dagger.evaluate import evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
-from racing_dagger.rollout import (
-    Dataset,
-    RacingEnv,
-    StartConfig,
-    collect,
-    ray_balance_policy,
-    rollout,
-    sample_starts,
-)
+from racing_dagger.rollout import Dataset, RacingEnv, StartConfig, collect, ray_balance_policy
 
 
 @dataclass(frozen=True)
@@ -56,8 +61,9 @@ class TrainConfig:
     weight_decay: float = 0.0
     batch_size: int = 256
     max_steps: int = 100_000
+    min_steps: int = 20_000
     eval_every: int = 250
-    patience: int = 20
+    patience: int = 40
     val_fraction: float = 0.1
     seed: int = 0
 
@@ -66,6 +72,8 @@ class TrainConfig:
             raise ValueError("val_fraction must be in (0, 1)")
         if min(self.batch_size, self.max_steps, self.eval_every, self.patience) < 1:
             raise ValueError("batch_size, max_steps, eval_every and patience must be positive")
+        if not 0 <= self.min_steps <= self.max_steps:
+            raise ValueError("min_steps must be in [0, max_steps]")
 
 
 @dataclass(frozen=True)
@@ -73,9 +81,10 @@ class TrainResult:
     """The trained network and how training went.
 
     ``train_mse`` and ``val_mse`` are the clipped errors of the returned
-    network, the one from ``best_step``. ``steps`` is how many gradient steps
-    ran before stopping. ``history`` has one entry per evaluation, with the
-    mean training loss since the previous evaluation.
+    network, the one from ``best_step``. ``steps`` is how many gradient
+    steps ran before stopping. ``history`` has one entry per
+    evaluation, with the mean training loss since the previous evaluation
+    and the learning rate at that step.
     """
 
     policy: MLPPolicy
@@ -137,6 +146,7 @@ def train(
         policy = MLPPolicy(data.obs.shape[1], policy_config)
     policy = policy.to(device)
     optimizer = torch.optim.AdamW(policy.parameters(), lr=config.lr, weight_decay=config.weight_decay)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config.max_steps, eta_min=0.0)
 
     n = len(train_set)
     batch = min(config.batch_size, n)
@@ -147,7 +157,7 @@ def train(
         return {k: v.detach().clone() for k, v in policy.state_dict().items()}
 
     best_val, best_step, best_state = clipped_mse(policy, val_set), 0, snapshot()
-    history = [{"step": 0, "train_loss": math.nan, "val_mse": best_val}]
+    history = [{"step": 0, "train_loss": math.nan, "val_mse": best_val, "lr": config.lr}]
     running = torch.zeros((), device=device)
     since_eval = bad_evals = 0
     step = 0
@@ -163,6 +173,7 @@ def train(
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         optimizer.step()
+        schedule.step()
         running += loss.detach()
         since_eval += 1
 
@@ -170,7 +181,14 @@ def train(
             policy.eval()
             val = clipped_mse(policy, val_set)
             policy.train()
-            history.append({"step": step, "train_loss": (running / since_eval).item(), "val_mse": val})
+            history.append(
+                {
+                    "step": step,
+                    "train_loss": (running / since_eval).item(),
+                    "val_mse": val,
+                    "lr": optimizer.param_groups[0]["lr"],
+                }
+            )
             running.zero_()
             since_eval = 0
             if val < best_val:
@@ -178,7 +196,7 @@ def train(
                 bad_evals = 0
             else:
                 bad_evals += 1
-                if bad_evals >= config.patience:
+                if bad_evals >= config.patience and step >= config.min_steps:
                     break
 
     policy.load_state_dict(best_state)
@@ -206,24 +224,25 @@ def main(argv: list[str] | None = None) -> None:
     import matplotlib.pyplot as plt
 
     parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--tracks-dir", type=Path, default=Path("data/tracks"), help="holds train.npz and test.npz")
     parser.add_argument("--labels", type=int, default=100_000)
-    parser.add_argument("--horizon", type=int, default=200, help="steps per data-collection rollout")
-    parser.add_argument("--noise", type=float, default=0.3, help="steering noise std, for collection and evaluation")
+    parser.add_argument("--horizon", type=int, default=50, help="steps per data-collection rollout")
+    parser.add_argument("--noise", type=float, default=0.0, help="steering noise std, for collection and evaluation")
     parser.add_argument("--start-lateral", type=float, default=0.0)
     parser.add_argument("--start-heading", type=float, default=0.0)
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--eval-cars", type=int, default=1000)
-    parser.add_argument("--eval-laps", type=float, default=2.0)
+    parser.add_argument("--eval-cars", type=int, default=500)
+    parser.add_argument("--eval-laps", type=float, default=1.0)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--out", type=Path, default=Path("outputs/bc"))
     args = parser.parse_args(argv)
 
     car = CarConfig(steer_noise=args.noise)
-    train_env = RacingEnv.from_split("data/tracks/train.npz", car=car)
-    test_env = RacingEnv.from_split("data/tracks/test.npz", car=car)
+    train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
+    test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
     gen = torch.Generator().manual_seed(args.seed)
 
     t0 = time.perf_counter()
@@ -232,60 +251,52 @@ def main(argv: list[str] | None = None) -> None:
         starts=StartConfig(args.start_lateral, args.start_heading), generator=gen,
     )
     collect_seconds = time.perf_counter() - t0
-    policy_config = PolicyConfig(args.width, args.depth)
-    result = train(expert.data, policy_config, TrainConfig(max_steps=args.max_steps, seed=args.seed), args.device)
+    train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed)
+    result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device)
 
     # The hand-written ray policy on the same validation states, as a reference point.
-    _, val_set = split_by_episode(expert.data, TrainConfig.val_fraction, torch.Generator().manual_seed(args.seed))
+    _, val_set = split_by_episode(expert.data, train_config.val_fraction, torch.Generator().manual_seed(args.seed))
     ray_val = clipped_mse(ray_balance_policy(train_env), val_set)
 
-    track_id, s, lateral, heading = sample_starts(test_env, args.eval_cars, generator=gen)
-    driven = rollout(
-        test_env, result.policy, track_id, s, lateral, heading,
-        max_steps=test_env.steps_for_laps(args.eval_laps, track_id), max_laps=args.eval_laps, generator=gen,
-    )
+    eval_summary, per_car = evaluate(test_env, result.policy, args.eval_cars, args.eval_laps, gen)
     report = {
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "collection": {"env_steps": expert.env_steps, "n_rollouts": expert.n_rollouts, "seconds": collect_seconds},
         "train": result.summary(),
         "ray_balance_val_mse": ray_val,
-        "eval": {
-            "crash_free": 1 - driven.crashed.double().mean().item(),
-            "mean_distance": driven.progress.mean().item(),
-            "learner_state_mse": driven.learner_mse,
-        },
+        "eval": eval_summary,
     }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    np.savez_compressed(args.out / "eval_cars.npz", **per_car)
     result.policy.save(args.out / "policy.pt")
 
-    r, e = result, report["eval"]
+    r, e = result, eval_summary
     print(
         f"collected {args.labels} labels in {collect_seconds:.1f} s; "
-        f"{r.n_train_episodes} train / {r.n_val_episodes} val episodes\n"
+        f"{r.n_train_episodes} train / {r.n_val_episodes} val rollouts\n"
         f"trained {r.policy.n_params} params for {r.steps} steps in {r.seconds:.1f} s, best at step {r.best_step}\n"
-        f"expert-state mse: train {r.train_mse:.5f}, val {r.val_mse:.5f} (ray-balance policy {ray_val:.5f})\n"
-        f"test tracks, {args.eval_cars} cars x {args.eval_laps:g} laps: crash-free {e['crash_free']:.1%}, "
-        f"mean distance {e['mean_distance']:.0f} m, learner-state mse {e['learner_state_mse']:.5f}"
+        f"expert-state mse: train {r.train_mse:.6f}, val {r.val_mse:.6f} (ray-balance policy {ray_val:.5f})\n"
+        f"test tracks, {args.eval_cars} cars x {args.eval_laps:g} laps: crash-free {e['crash_free']:.1%} "
+        f"+- {e['crash_free_se']:.1%}, distance mean {e['distance_mean']:.0f} m median {e['distance_median']:.0f} m, "
+        f"learner-state mse {e['learner_state_mse']:.6f}"
     )
 
     fig, ax = plt.subplots(figsize=(7, 4.5))
-    steps = [h["step"] for h in r.history[1:]]
-    ax.plot(steps, [h["train_loss"] for h in r.history[1:]], label="train loss (unclipped, running mean)")
+    ax.plot([h["step"] for h in r.history[1:]], [h["train_loss"] for h in r.history[1:]],
+            label="train loss (unclipped, running mean)")
     ax.plot([h["step"] for h in r.history], [h["val_mse"] for h in r.history], label="validation mse (clipped)")
     ax.axvline(r.best_step, color="0.5", ls=":", label=f"best, step {r.best_step}")
     ax.axhline(ray_val, color="C3", ls="--", lw=1, label="ray-balance policy on validation")
     ax.set_yscale("log")
     ax.set_xlabel("gradient step")
     ax.set_ylabel("squared error")
-    ax.set_title(
-        f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}", fontsize=10
-    )
+    ax.set_title(f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}", fontsize=10)
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(args.out / "curve.png", dpi=130)
     plt.close(fig)
-    print(f"wrote {args.out}/report.json, policy.pt and curve.png")
+    print(f"wrote {args.out}/report.json, eval_cars.npz, policy.pt and curve.png")
 
 
 if __name__ == "__main__":

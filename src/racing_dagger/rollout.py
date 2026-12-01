@@ -210,7 +210,9 @@ class Rollout:
     which a car left the track, or -1. ``progress`` is meters driven along the
     centerline before the car stopped. ``sq_error`` sums ``(learner -
     expert)^2`` over the car's steps, with the learner's output clipped to
-    [-1, 1]; it is zero without a learner.
+    [-1, 1]; it is zero without a learner. ``final_index`` is the nearest
+    centerline point where each car stopped, which for a crashed car is
+    where it left the track.
 
     Recorded fields are ``None`` unless asked for. ``obs`` is ``(T, B,
     obs_dim)``; ``label``, ``action`` and ``active`` are ``(T, B)``, where
@@ -225,6 +227,7 @@ class Rollout:
     progress: torch.Tensor
     laps: torch.Tensor
     sq_error: torch.Tensor
+    final_index: torch.Tensor
     obs: torch.Tensor | None = None
     label: torch.Tensor | None = None
     action: torch.Tensor | None = None
@@ -350,6 +353,7 @@ def rollout(
         progress=state.where.progress,
         laps=env.laps(state),
         sq_error=sq_error,
+        final_index=state.where.index,
         obs=stack(obs_log, env.obs_dim),
         label=stack(label_log),
         action=stack(action_log),

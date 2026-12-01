@@ -71,7 +71,7 @@ def test_clipped_mse_clips_like_rollout():
 
 def test_overfits_a_small_dataset():
     data = synthetic(n_episodes=10, per_episode=30)
-    config = TrainConfig(max_steps=4000, eval_every=4000, patience=1, lr=3e-3)
+    config = TrainConfig(max_steps=4000, min_steps=4000, eval_every=4000, lr=3e-3)
     result = train(data, PolicyConfig(width=128, depth=2), config)
     assert result.train_mse < 2e-3, result.train_mse
     assert result.steps == 4000
@@ -79,7 +79,7 @@ def test_overfits_a_small_dataset():
 
 def test_returns_the_best_checkpoint_and_is_deterministic():
     data = synthetic()
-    config = TrainConfig(max_steps=3000, eval_every=100, patience=5)
+    config = TrainConfig(max_steps=3000, min_steps=0, eval_every=100, patience=5)
     a = train(data, PolicyConfig(width=32), config)
     b = train(data, PolicyConfig(width=32), config)
     vals = [h["val_mse"] for h in a.history]
@@ -90,11 +90,26 @@ def test_returns_the_best_checkpoint_and_is_deterministic():
     assert a.val_mse == b.val_mse and a.steps == b.steps
 
 
-def test_early_stopping_stops_before_max_steps():
-    # Labels that are pure noise: validation error cannot improve for long.
+def test_early_stopping_waits_for_min_steps_then_patience():
+    # Labels that are pure noise: validation error stops improving early.
     g = torch.Generator().manual_seed(1)
     data = Dataset(torch.rand(2000, 5, generator=g), torch.rand(2000, generator=g) * 2 - 1, torch.arange(2000) // 50)
-    result = train(data, PolicyConfig(width=64), TrainConfig(max_steps=50_000, eval_every=50, patience=5))
+    config = TrainConfig(max_steps=50_000, min_steps=3000, eval_every=50, patience=5)
+    result = train(data, PolicyConfig(width=64), config)
     assert result.steps < 50_000
-    assert result.steps - result.best_step == 5 * 50
+    # It stops at the first evaluation that is both 5 evaluations past the
+    # best one and at or beyond min_steps.
+    assert result.steps == max(result.best_step + 5 * 50, 3000)
+    assert result.history[-1]["step"] == result.steps
     assert not math.isnan(result.val_mse)
+
+
+def test_learning_rate_follows_a_cosine_to_zero_at_max_steps():
+    data = synthetic(n_episodes=10, per_episode=30)
+    config = TrainConfig(max_steps=2000, min_steps=2000, eval_every=100, lr=1e-3)
+    result = train(data, PolicyConfig(width=16), config)
+    assert result.steps == 2000
+    lrs = [h["lr"] for h in result.history]
+    assert lrs[0] == 1e-3 and lrs[-1] < 1e-9
+    assert all(a >= b for a, b in zip(lrs, lrs[1:]))
+    assert lrs[len(lrs) // 2] == pytest.approx(0.5e-3, rel=0.02)

@@ -86,9 +86,13 @@ uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert
 `racing_dagger.train.train(data, policy_config, train_config)` fits a fresh policy with one fixed recipe, used for behavior cloning and every DAgger round at every label budget:
 
 - hold out 10% of the rollouts, at least one, for validation. Whole rollouts are held out because consecutive steps are near-duplicates,
-- AdamW at a constant learning rate of 1e-3 on batches of 256, mean squared error on the expert's labels,
-- evaluate validation error every 250 steps, stop after 20 evaluations without improvement or 100k steps, and return the best checkpoint.
+- AdamW for at most 100k steps on batches of 256, mean squared error on the expert's labels, with the learning rate falling from 1e-3 to zero along a cosine over those 100k steps,
+- evaluate validation error every 250 steps, stop once it has not improved for 10k steps (but never before 20k), and return the checkpoint with the lowest. The rule was chosen from full-length validation curves; see the `train` module docstring.
+
+`racing_dagger.evaluate.evaluate(env, policy, n_cars, laps)` drives a policy from random starts on held-out tracks. It reports the crash-free rate with its binomial standard error, the distribution of distance driven (mean, median, 10th and 90th percentiles), the learner's error against the expert on the states it visited, and where crashes happen: the tightest turn radius within 10 m before each crash. Per-car results are kept too.
+
+The training command collects expert data in 50-step rollouts by default, trains, evaluates 500 cars for 1 lap, and writes `report.json`, `eval_cars.npz`, `policy.pt` and `curve.png`.
 
 ```bash
-uv run python -m racing_dagger.train --labels 100000 --noise 0.3 --out outputs/bc   # BC, then drive on test tracks
+uv run python -m racing_dagger.train --labels 10000 --tracks-dir data/tracks_w3 --out outputs/bc   # BC, then drive on test tracks
 ```
