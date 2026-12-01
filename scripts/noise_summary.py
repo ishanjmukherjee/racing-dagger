@@ -6,6 +6,12 @@ steering noise used while collecting data, one line per track width. Lower
 bounds (BC never reached the level, or DAgger reached it at the smallest
 budget) are drawn as open markers.
 
+A companion figure (OUT with ``_performance`` added) plots each method's
+mean crash-free rate at small budgets against noise, from the sweep
+directory that holds each analysis directory. Where both methods already
+clear a level at the smallest budget no exchange rate exists, and this
+figure shows what noise does there.
+
 A second row plots the same against how far the expert's own data reaches
 from the centerline at that noise: the 95th percentile of the sideways
 offset in the expert's labeled states, as a fraction of the distance from
@@ -35,7 +41,9 @@ import torch
 from racing_dagger.car import CarConfig
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
 
-LEVELS = (0.8, 0.9)
+LEVELS = (0.9, 0.95)
+# Budgets for the companion figure of crash-free rate against noise.
+SMALL_BUDGETS = (1000, 3000)
 
 
 def expert_reach(width: float, noise: float, horizon: int, n_cars: int = 2000) -> float:
@@ -109,6 +117,45 @@ fig.suptitle(f"Exchange rate vs. collection noise ({horizon}-step rollouts; eval
 fig.tight_layout()
 fig.savefig(out, dpi=140, facecolor=SURFACE)
 
+# Companion figure: mean crash-free rate at small budgets against noise.
+sweep_dirs = {float(a.split("=")[0]): Path(a.split("=")[1]).parent for a in sys.argv[3:]}
+
+
+def mean_crash_free(method, w, budget, n):
+    vals = [json.loads(f.read_text())["eval"]["crash_free"]
+            for f in sweep_dirs[n].glob(f"{method}_w{w:g}_N{budget}_seed*/report.json")]
+    return 100 * np.mean(vals) if vals else np.nan
+
+
+METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
+fig, axes = plt.subplots(len(SMALL_BUDGETS), len(widths), figsize=(3.1 * len(widths), 3.0 * len(SMALL_BUDGETS)),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+perf = {}
+for r, budget in enumerate(SMALL_BUDGETS):
+    for c, w in enumerate(widths):
+        ax = axes[r, c]
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.axhline(100, color=MUTED, lw=1, ls=(0, (4, 3)))
+        for method, name in (("bc", "behavior cloning"), ("dagger", "DAgger")):
+            ys = [mean_crash_free(method, w, budget, n) for n in noises]
+            perf[(method, w, budget)] = ys
+            ax.plot(noises, ys, color=METHOD_COLOR[method], lw=2, marker="o", ms=5, mec=SURFACE, label=name)
+        ax.set_ylim(-4, 106)
+        if r == 0:
+            ax.set_title(f"width {w:g} m", fontsize=10)
+        if c == 0:
+            ax.set_ylabel(f"crash-free at {budget // 1000}k labels (%)")
+        if r == len(SMALL_BUDGETS) - 1:
+            ax.set_xlabel("collection noise")
+axes[0, 0].legend(fontsize=8, frameon=False, loc="lower right")
+fig.suptitle(f"Mean crash-free rate at small budgets vs. collection noise ({horizon}-step rollouts; evaluation noise-free)",
+             fontsize=10)
+fig.tight_layout()
+perf_out = out.with_name(out.stem + "_performance" + out.suffix)
+fig.savefig(perf_out, dpi=140, facecolor=SURFACE)
+
 print(f"{'level':>5} {'width':>5} | " + " ".join(f"{n:>7g}" for n in noises))
 for level in LEVELS:
     for w in widths:
@@ -120,4 +167,9 @@ for level in LEVELS:
 print("\nexpert reach (95th pct offset / half-width):")
 for w in widths:
     print(f"  width {w:g} m: " + ", ".join(f"{n:g}: {reach[(w, n)]:.2f}" for n in noises))
-print(f"wrote {out}")
+print("\nmean crash-free at small budgets (BC / DAgger):")
+for budget in SMALL_BUDGETS:
+    for w in widths:
+        cells = [f"{b:3.0f}/{d:3.0f}" for b, d in zip(perf[("bc", w, budget)], perf[("dagger", w, budget)])]
+        print(f"  {budget // 1000}k, width {w:g} m: " + "  ".join(f"{n:g}: {c}" for n, c in zip(noises, cells)))
+print(f"wrote {out} and {perf_out}")
