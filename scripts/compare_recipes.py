@@ -6,7 +6,10 @@ its lowest-validation one, and draws both sweeps' curves per width. Written
 to compare choosing checkpoints by validation error (first sweep) against
 driving on held-out training tracks (second).
 
-Usage: uv run python scripts/compare_recipes.py OLD_SWEEP_DIR NEW_SWEEP_DIR OUT.png
+Only widths and budgets present in both sweeps are compared. Optional
+OLD_NAME and NEW_NAME label the two sweeps in the figure and table.
+
+Usage: uv run python scripts/compare_recipes.py OLD_SWEEP_DIR NEW_SWEEP_DIR OUT.png [OLD_NAME NEW_NAME]
 """
 
 import json
@@ -22,6 +25,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 old_dir, new_dir, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+old_name = sys.argv[4] if len(sys.argv) > 4 else "checkpoint by validation (old)"
+new_name = sys.argv[5] if len(sys.argv) > 5 else "checkpoint by driving (new)"
 
 
 def load(root):
@@ -34,8 +39,9 @@ def load(root):
 
 
 old, new = load(old_dir), load(new_dir)
-widths = sorted({k[1] for k in new}, reverse=True)
-budgets = sorted({k[2] for k in new})
+common = set(old) & set(new)
+widths = sorted({k[1] for k in common}, reverse=True)
+budgets = sorted({k[2] for k in common if all((m, w, k[2]) in common for m in ("bc", "dagger") for w in widths)})
 
 
 def cf(runs, key):
@@ -51,22 +57,23 @@ for w in widths:
             cells.append(f"{a.mean():4.0f}->{b.mean():3.0f}%")
         print(f"{method:>6} {w:>5g} | " + "  ".join(cells))
 
-print("\nBC checkpoint chosen by driving vs. lowest-validation checkpoint (median over seeds):")
-for w in widths:
-    for n in budgets:
-        t = [r["train"] for r in new[("bc", w, n)]]
-        print(f"  width {w:g} m, {n // 1000:>3}k labels: chosen step {np.median([x['best_step'] for x in t]) / 1000:5.1f}k, "
-              f"val-best step {np.median([x['val_best_step'] for x in t]) / 1000:5.1f}k")
+if all("val_best_step" in r["train"] for r in new[("bc", widths[0], budgets[0])]):
+    print("\nBC checkpoint chosen vs. lowest-validation checkpoint in the second sweep (median over seeds):")
+    for w in widths:
+        for n in budgets:
+            t = [r["train"] for r in new[("bc", w, n)]]
+            print(f"  width {w:g} m, {n // 1000:>3}k labels: chosen step {np.median([x['best_step'] for x in t]) / 1000:5.1f}k, "
+                  f"val-best step {np.median([x['val_best_step'] for x in t]) / 1000:5.1f}k")
 
 SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED})
 fig, axes = plt.subplots(1, len(widths), figsize=(4.2 * len(widths), 4), sharey=True, facecolor=SURFACE)
 lines = [
-    ("bc", old, "#86b6ef", (0, (3, 2)), "BC, checkpoint by validation (old)"),
-    ("bc", new, "#2a78d6", "-", "BC, checkpoint by driving (new)"),
-    ("dagger", old, "#f4a582", (0, (3, 2)), "DAgger, checkpoint by validation (old)"),
-    ("dagger", new, "#eb6834", "-", "DAgger, checkpoint by driving (new)"),
+    ("bc", old, "#86b6ef", (0, (3, 2)), f"BC, {old_name}"),
+    ("bc", new, "#2a78d6", "-", f"BC, {new_name}"),
+    ("dagger", old, "#f4a582", (0, (3, 2)), f"DAgger, {old_name}"),
+    ("dagger", new, "#eb6834", "-", f"DAgger, {new_name}"),
 ]
 for ax, w in zip(axes, widths):
     ax.set_facecolor(SURFACE)
@@ -85,7 +92,7 @@ for ax, w in zip(axes, widths):
 axes[0].set_ylabel("crash-free laps on test tracks (%), mean of 5 seeds")
 h, l = axes[0].get_legend_handles_labels()
 fig.legend(h, l, loc="lower center", ncol=4, fontsize=8, frameon=False)
-fig.suptitle("Choosing checkpoints by driving on held-out training tracks vs. by validation error", fontsize=10)
+fig.suptitle(f"{old_name} (dashed) vs. {new_name} (solid)", fontsize=10)
 fig.tight_layout(rect=(0, 0.07, 1, 1))
 fig.savefig(out, dpi=140, facecolor=SURFACE)
 print(f"\nwrote {out}")

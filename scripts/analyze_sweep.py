@@ -227,7 +227,7 @@ fig.savefig(out / "fig1_performance.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
 
 # Figure 2: exchange rate vs. performance level.
-fig, ax = plt.subplots(figsize=(7, 4.6), facecolor=SURFACE)
+fig, ax = plt.subplots(figsize=(10.5, 4.8), facecolor=SURFACE)
 style(ax)
 ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
 ax.text(LEVELS[-1] * 100, 0.96, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="top", ha="right")
@@ -255,11 +255,11 @@ for w in WIDTHS:
 ax.set_yscale("log")
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-ax.legend(fontsize=7, frameon=False, loc="upper left")
+ax.legend(fontsize=7.5, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
 ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
              "Bands: 10th-90th percentile over seed bootstraps.", fontsize=10)
 fig.tight_layout()
-fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE)
+fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE, bbox_inches="tight")
 plt.close(fig)
 
 # Figure 3: imitation error on own states vs. held-out states.
