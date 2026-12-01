@@ -1,0 +1,123 @@
+"""Exchange rate against collection noise, from per-noise sweep analyses.
+
+Reads ``exchange_rate.json`` from one analysis directory per noise level and
+plots, for each of a few performance levels, the exchange rate R against the
+steering noise used while collecting data, one line per track width. Lower
+bounds (BC never reached the level, or DAgger reached it at the smallest
+budget) are drawn as open markers.
+
+A second row plots the same against how far the expert's own data reaches
+from the centerline at that noise: the 95th percentile of the sideways
+offset in the expert's labeled states, as a fraction of the distance from
+centerline to edge. The same noise moves the car much further, relative to
+the track, on a narrow track than on a wide one, so this lines up widths by
+how far their data actually reaches. It is measured here by letting the
+expert drive collection rollouts at each noise level and width.
+
+Usage:
+  uv run python scripts/noise_summary.py OUT.png HORIZON NOISE=ANALYSIS_DIR [NOISE=ANALYSIS_DIR ...]
+for example
+  uv run python scripts/noise_summary.py outputs/noise_summary.png 200 \\
+      0=outputs/sweep_h200/analysis 0.2=outputs/sweep_h200_noise0.2/analysis ...
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+
+from racing_dagger.car import CarConfig
+from racing_dagger.rollout import RacingEnv, _where, sample_starts
+
+LEVELS = (0.8, 0.9)
+
+
+def expert_reach(width: float, noise: float, horizon: int, n_cars: int = 2000) -> float:
+    """95th percentile of |offset| / half-width over the expert's labeled states."""
+    tracks = Path("data/tracks" if width == 8 else f"data/tracks_w{width:g}") / "train.npz"
+    env = RacingEnv.from_split(tracks, car=CarConfig(steer_noise=noise))
+    g = torch.Generator().manual_seed(0)
+    state = env.reset(*sample_starts(env, n_cars, generator=g), generator=g)
+    active = torch.ones(n_cars, dtype=torch.bool)
+    offsets = []
+    for _ in range(horizon):
+        offsets.append(state.where.lateral.abs()[active])
+        state = _where(active, env.step(state, env.expert_action(state), g), state)
+        active &= ~state.where.off_track
+    return (torch.cat(offsets) / (width / 2)).quantile(0.95).item()
+
+
+out, horizon = Path(sys.argv[1]), int(sys.argv[2])
+sweeps = {float(a.split("=")[0]): json.loads((Path(a.split("=")[1]) / "exchange_rate.json").read_text())
+          for a in sys.argv[3:]}
+noises = sorted(sweeps)
+widths = sorted({float(w) for s in sweeps.values() for w in s}, reverse=True)
+reach = {(w, n): expert_reach(w, n, horizon) for w in widths for n in noises}
+
+SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
+RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b", "#0a2a52"]
+color = {w: RAMP[i] for i, w in enumerate(widths)}
+plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
+                     "xtick.color": MUTED, "ytick.color": MUTED})
+fig, axes = plt.subplots(2, len(LEVELS), figsize=(6.2 * len(LEVELS), 8.4), sharey=True, facecolor=SURFACE)
+
+rows = []
+for col, level in enumerate(LEVELS):
+    for row, xkind in enumerate(("noise", "reach")):
+        ax = axes[row, col]
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
+        for w in widths:
+            xs, ys, kinds = [], [], []
+            for n in noises:
+                s = sweeps[n].get(f"{w:g}") or sweeps[n].get(str(w))
+                i = s["levels"].index(round(level, 2))
+                R, kind = s["R"][i], s["kind"][i]
+                if kind == "none" or R is None or np.isnan(R):
+                    continue
+                xs.append(n if xkind == "noise" else reach[(w, n)])
+                ys.append(R)
+                kinds.append(kind)
+                if row == 0:
+                    rows.append((level, w, n, R, kind))
+            xs, ys, kinds = np.array(xs), np.array(ys), np.array(kinds)
+            if not len(xs):
+                continue
+            ax.plot(xs, ys, color=color[w], lw=1.6, alpha=0.9, label=f"width {w:g} m")
+            exact = kinds == "ok"
+            ax.scatter(xs[exact], ys[exact], s=36, color=color[w], edgecolor=SURFACE, lw=1, zorder=4)
+            ax.scatter(xs[~exact], ys[~exact], s=36, color=SURFACE, edgecolor=color[w], lw=1.6, zorder=4)
+        ax.set_yscale("log")
+        if xkind == "noise":
+            ax.set_xlabel("steering noise while collecting (std, fraction of full lock)")
+            ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
+        else:
+            ax.set_xlabel("expert data's reach: 95th pct sideways offset / half-width")
+        if col == 0:
+            ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
+axes[0, -1].legend(fontsize=8, frameon=False, loc="upper right")
+fig.suptitle(f"Exchange rate vs. collection noise ({horizon}-step rollouts; evaluation noise-free). "
+             "Open markers are lower bounds.", fontsize=10)
+fig.tight_layout()
+fig.savefig(out, dpi=140, facecolor=SURFACE)
+
+print(f"{'level':>5} {'width':>5} | " + " ".join(f"{n:>7g}" for n in noises))
+for level in LEVELS:
+    for w in widths:
+        cells = []
+        for n in noises:
+            hit = [r for r in rows if r[0] == level and r[1] == w and r[2] == n]
+            cells.append("      -" if not hit else f"{'>=' if hit[0][4] != 'ok' else '  '}{hit[0][3]:5.1f}")
+        print(f"{int(level * 100):>4}% {w:>5g} | " + " ".join(cells))
+print("\nexpert reach (95th pct offset / half-width):")
+for w in widths:
+    print(f"  width {w:g} m: " + ", ".join(f"{n:g}: {reach[(w, n)]:.2f}" for n in noises))
+print(f"wrote {out}")

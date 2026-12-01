@@ -17,7 +17,7 @@ labels. A level BC never
 reaches gives a lower bound on R; a level both methods clear at the smallest
 budget, or DAgger never reaches, gives none.
 
-Usage: uv run python scripts/analyze_sweep.py SWEEP_DIR OUT_DIR
+Usage: uv run python scripts/analyze_sweep.py SWEEP_DIR OUT_DIR [TITLE_TAG]
 """
 
 import json
@@ -33,6 +33,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
+# Optional label added to every figure title, such as the collection noise.
+TAG = f" [{sys.argv[3]}]" if len(sys.argv) > 3 else ""
 out.mkdir(parents=True, exist_ok=True)
 
 # runs[(method, width, labels)] -> list of dicts, one per seed
@@ -221,7 +223,7 @@ for a in axes:
         if ll not in l:
             h.append(hh); l.append(ll)
 axes[0].legend(h, l, loc="lower right", fontsize=8, frameon=False)
-fig.suptitle("Figure 1. Performance vs. labels. Dots: seeds; line: mean; band: seed range.", fontsize=10)
+fig.suptitle("Figure 1. Performance vs. labels. Dots: seeds; line: mean; band: seed range." + TAG, fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig1_performance.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
@@ -257,7 +259,7 @@ ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
 ax.legend(fontsize=7.5, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
 ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
-             "Bands: 10th-90th percentile over seed bootstraps.", fontsize=10)
+             "Bands: 10th-90th percentile over seed bootstraps." + TAG, fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE, bbox_inches="tight")
 plt.close(fig)
@@ -282,7 +284,7 @@ for a in axes[::3]:
 h, l = axes[-1].get_legend_handles_labels()
 fig.legend(h, l, loc="lower center", ncol=2, fontsize=8, frameon=False)
 fig.suptitle("Figure 3. Imitation error, geometric mean over seeds. "
-             "BC's held-out states are expert states; DAgger's mix expert and learner states.", fontsize=10)
+             "BC's held-out states are expert states; DAgger's mix expert and learner states." + TAG, fontsize=10)
 fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(out / "fig3_imitation_error.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
