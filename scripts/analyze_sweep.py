@@ -150,7 +150,7 @@ SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 METHOD_NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 # Ordinal blue ramp: lighter for wider (easier) tracks, darker for narrower.
-RAMP = ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b", "#0a2a52"]
+RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b", "#0a2a52"]
 WIDTH_COLOR = {w: RAMP[i] for i, w in enumerate(WIDTHS)}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED, "text.color": INK})
@@ -163,19 +163,34 @@ def style(ax):
 
 
 def label(n):
-    return f"{n // 1000}k" if n >= 1000 else str(n)
+    return f"{n / 1000:g}k" if n >= 1000 else str(n)
+
+
+def panels(n):
+    """A grid of up to three panels per row; returns the figure and a flat list of used axes."""
+    ncols = min(3, n)
+    nrows = -(-n // ncols)
+    fig, grid = plt.subplots(nrows, ncols, figsize=(4.4 * ncols, 3.8 * nrows), sharey=True, squeeze=False,
+                             facecolor=SURFACE)
+    flat = list(grid.flat)
+    for ax in flat[n:]:
+        ax.axis("off")
+    return fig, flat[:n]
 
 
 def budget_axis(ax, bs):
     ax.set_xscale("log")
-    # Ticks at every budget; labels skip 300, which would run into 200 and 500.
-    ax.set_xticks(bs, ["" if n == 300 else label(n) for n in bs])
+    # Ticks at every budget; with many budgets, only round ones (1, 3 x a power
+    # of ten) are labeled so labels don't run together.
+    major = {m * 10**k for m in (1, 3) for k in range(2, 7)}
+    show = len(bs) <= 6
+    ax.set_xticks(bs, [label(n) if show or n in major else "" for n in bs])
     ax.minorticks_off()
     ax.set_xlabel("expert labels")
 
 
 # Figure 1: performance curves.
-fig, axes = plt.subplots(1, len(WIDTHS), figsize=(4.2 * len(WIDTHS), 4), sharey=True, facecolor=SURFACE)
+fig, axes = panels(len(WIDTHS))
 for ax, w in zip(axes, WIDTHS):
     style(ax)
     ax.axhline(100, color=MUTED, lw=1, ls=(0, (4, 3)))
@@ -198,7 +213,8 @@ for ax, w in zip(axes, WIDTHS):
     ax.set_title(f"track width {w:g} m", fontsize=10)
     ax.set_ylim(-4, 106)
     budget_axis(ax, budgets(w))
-axes[0].set_ylabel("crash-free laps on test tracks (%)")
+for a in axes[::3]:
+    a.set_ylabel("crash-free laps on test tracks (%)")
 h, l = [], []
 for a in axes:
     for hh, ll in zip(*a.get_legend_handles_labels()):
@@ -247,7 +263,7 @@ fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
 
 # Figure 3: imitation error on own states vs. held-out states.
-fig, axes = plt.subplots(1, len(WIDTHS), figsize=(4.2 * len(WIDTHS), 4), sharey=True, facecolor=SURFACE)
+fig, axes = panels(len(WIDTHS))
 for ax, w in zip(axes, WIDTHS):
     style(ax)
     for method in METHODS:
@@ -261,12 +277,13 @@ for ax, w in zip(axes, WIDTHS):
     ax.set_yscale("log")
     ax.set_title(f"track width {w:g} m", fontsize=10)
     budget_axis(ax, budgets(w))
-axes[0].set_ylabel("imitation error (mean squared steering)")
+for a in axes[::3]:
+    a.set_ylabel("imitation error (mean squared steering)")
 h, l = axes[-1].get_legend_handles_labels()
 fig.legend(h, l, loc="lower center", ncol=2, fontsize=8, frameon=False)
 fig.suptitle("Figure 3. Imitation error, geometric mean over seeds. "
              "BC's held-out states are expert states; DAgger's mix expert and learner states.", fontsize=10)
-fig.tight_layout(rect=(0, 0.1, 1, 1))
+fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(out / "fig3_imitation_error.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
 
