@@ -1,0 +1,29 @@
+#!/bin/bash
+# Write the list of sweep runs that still lack a report, one per line:
+#   method width labels seed
+# The grid comes from METHODS, WIDTHS, BUDGETS and SEEDS (space-separated);
+# runs whose report.json already exists under OUT are left out, so the plan
+# covers only new work. sweep_bc_dagger.sbatch reads this file.
+#
+# Usage, from the repository root:
+#   WIDTHS="8 3 2.5 2" BUDGETS="1000 2000 3000 10000 30000 100000" \
+#     scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
+
+set -euo pipefail
+OUT=${OUT:-outputs/sweep_bc_dagger}
+METHODS=${METHODS:-"dagger bc"}
+WIDTHS=${WIDTHS:-"8 3 2"}
+BUDGETS=${BUDGETS:-"100000 30000 10000 3000"}
+SEEDS=${SEEDS:-"0 1 2 3 4"}
+
+# DAgger first so array tasks, which take every N-th line, share it evenly.
+for method in $METHODS; do
+  for labels in $BUDGETS; do
+    for width in $WIDTHS; do
+      for seed in $SEEDS; do
+        [[ -f "$OUT/${method}_w${width}_N${labels}_seed${seed}/report.json" ]] && continue
+        echo "$method $width $labels $seed"
+      done
+    done
+  done
+done

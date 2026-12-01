@@ -1,22 +1,24 @@
 #!/bin/bash
 # BC vs. DAgger exchange-rate sweep, spread over a Slurm job array.
 #
-# Grid: method {bc, dagger} x track width {8, 3, 2} m x label budget
-# {3k, 10k, 30k, 100k} x seed {0..4} = 120 runs, with 6 m turns and zero
-# steering noise. Every run is a single-threaded process on its own core.
-# The command list is built the same way in every array task, and task k
-# runs commands k, k + N, k + 2N, ... where N is the array size, all at once
-# on its own cores. DAgger and BC commands are listed so each task gets an
-# equal share of both, and tasks finish at about the same time.
+# Runs the lines of a plan file written by scripts/plan_sweep.sh, each
+# "method width labels seed". Every run is a single-threaded process on its
+# own core. Array task k runs lines k, k + N, k + 2N, ... where N is the array
+# size, all at once on its own cores, so the plan should have at most
+# N x cpus-per-task lines for everything to run in one wave. Wall time is set
+# by the slowest single run: a DAgger run trains 10 networks one after
+# another. A run whose report.json exists is skipped, so resubmitting the same
+# plan resumes an interrupted sweep.
 #
-# Wall time is set by the slowest single run, not by core count: a DAgger run
-# trains 10 networks one after another. A run whose report.json already exists
-# is skipped, so resubmitting resumes an interrupted sweep.
+# Width 8 m reads data/tracks; any other width w reads data/tracks_w<w>.
 #
-# Prerequisite: `uv sync --frozen` has been run in the repository. Submit from
-# the repository root with 20 tasks of 6 cores (120 cores for 120 runs):
-#   sbatch --array=0-19 --cpus-per-task=6 scripts/sweep_bc_dagger.sbatch
-# Override the output directory with OUT=... sbatch ...
+# Prerequisite: `uv sync --frozen` has been run in the repository. From the
+# repository root:
+#   WIDTHS="8 3 2.5 2" BUDGETS="1000 2000 3000 10000 30000 100000" \
+#     scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
+#   n=$(wc -l < outputs/sweep_bc_dagger/plan.txt)
+#   sbatch --array=0-19 --cpus-per-task=$(( (n + 19) / 20 )) scripts/sweep_bc_dagger.sbatch
+# Override the output directory with OUT=..., the plan with PLAN=...
 
 #SBATCH --job-name=bc-dagger-sweep
 #SBATCH --partition=cpu_batch
@@ -30,6 +32,7 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 OUT=${OUT:-outputs/sweep_bc_dagger}
+PLAN=${PLAN:-$OUT/plan.txt}
 TASK=${SLURM_ARRAY_TASK_ID:-0}
 NTASKS=${SLURM_ARRAY_TASK_COUNT:-1}
 JOBS=${SLURM_CPUS_PER_TASK:-6}
@@ -37,29 +40,20 @@ PY=.venv/bin/python
 export CUDA_VISIBLE_DEVICES=""   # CPU-only runs; keeps PyTorch from probing the node's GPUs
 mkdir -p "$OUT"
 if [[ $TASK == 0 ]]; then
-  { git rev-parse HEAD; git status --short; git diff; } > "$OUT/code_version.txt" 2>&1 || true
+  { git rev-parse HEAD; git status --short; git diff; } > "$OUT/code_version_${SLURM_ARRAY_JOB_ID:-local}.txt" 2>&1 || true
 fi
 
-declare -A TRACKS=([8]=data/tracks [3]=data/tracks_w3 [2]=data/tracks_w2)
-all=()
-for method in dagger bc; do
-  for labels in 100000 30000 10000 3000; do
-    for width in 8 3 2; do
-      for seed in 0 1 2 3 4; do
-        all+=("$method $width $labels $seed")
-      done
-    done
-  done
-done
-
+mapfile -t plan < "$PLAN"
 commands=()
-for ((i = TASK; i < ${#all[@]}; i += NTASKS)); do
-  read -r method width labels seed <<< "${all[$i]}"
+for ((i = TASK; i < ${#plan[@]}; i += NTASKS)); do
+  read -r method width labels seed <<< "${plan[$i]}"
   run="$OUT/${method}_w${width}_N${labels}_seed${seed}"
   [[ -f "$run/report.json" ]] && continue
+  tracks=data/tracks_w$width
+  [[ $width == 8 ]] && tracks=data/tracks
   module=$([[ $method == bc ]] && echo train || echo dagger)
   commands+=("OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 $PY -m racing_dagger.$module \
---tracks-dir ${TRACKS[$width]} --labels $labels --seed $seed --out $run > $run.log 2>&1 \
+--tracks-dir $tracks --labels $labels --seed $seed --out $run > $run.log 2>&1 \
 && echo \"\$(date +%T) done $run\" || echo \"\$(date +%T) FAILED $run\"")
 done
 

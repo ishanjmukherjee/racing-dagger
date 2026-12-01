@@ -109,9 +109,13 @@ Its `report.json` has the same fields as behavior cloning's, plus one record per
 
 ## Exchange-rate sweep
 
-`scripts/sweep_bc_dagger.sbatch` runs behavior cloning and DAgger over track widths, label budgets and seeds as a Slurm job array, one single-threaded run per core, skipping runs that already have a report. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
+`scripts/plan_sweep.sh` lists the runs of a grid (methods, track widths, label budgets, seeds) that don't have a report yet, one per line. `scripts/sweep_bc_dagger.sbatch` runs such a plan as a Slurm job array, one single-threaded run per core, each array task taking every N-th line so tasks share DAgger and behavior-cloning work. Width 8 m reads `data/tracks`; any other width `w` reads `data/tracks_w<w>`. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
 
 ```bash
-sbatch --array=0-19 --cpus-per-task=6 scripts/sweep_bc_dagger.sbatch      # on the cluster, from the repo root
+# on the cluster, from the repo root
+WIDTHS="8 3 2.5 2" BUDGETS="1000 2000 3000 10000 30000 100000" scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
+n=$(wc -l < outputs/sweep_bc_dagger/plan.txt)
+sbatch --array=0-19 --cpus-per-task=$(( (n + 19) / 20 )) scripts/sweep_bc_dagger.sbatch
+# locally, after copying the reports back
 uv run python scripts/analyze_sweep.py outputs/sweep_bc_dagger outputs/sweep_bc_dagger/analysis
 ```

@@ -167,7 +167,7 @@ plt.close(fig)
 fig, ax = plt.subplots(figsize=(7, 4.6), facecolor=SURFACE)
 style(ax)
 ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
-ax.text(LEVELS[0] * 100, 1.04, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="bottom")
+ax.text(LEVELS[-1] * 100, 0.96, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="top", ha="right")
 for w in WIDTHS:
     s = summary[w]
     x = 100 * np.array(s["levels"])
@@ -186,7 +186,7 @@ for w in WIDTHS:
 ax.set_yscale("log")
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-ax.legend(fontsize=8, frameon=False, loc="upper left")
+ax.legend(fontsize=8, frameon=False, loc="center left")
 ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
              "Bands: 10th-90th percentile over seed bootstraps.", fontsize=10)
 fig.tight_layout()
