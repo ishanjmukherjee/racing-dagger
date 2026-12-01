@@ -6,8 +6,20 @@ How many behavior-cloning labels match DAgger on a top-down 2D racing task, and 
 
 `data/tracks/{train,test}.npz` hold 1000 training and 200 test tracks. Each file stores only spline control points and the generator config, and `load_split` rebuilds the full geometry from them. `data/tracks/summary.json` records the config and per-split statistics.
 
+The default splits are 8 m wide with turns no tighter than 6 m. Harder variants change one or both of those, keeping the same seed:
+
+| Directory | Width | Tightest turn allowed |
+|---|---|---|
+| `data/tracks` | 8 m | 6 m |
+| `data/tracks_w4`, `_w3`, `_w2` | 4, 3, 2 m | 6 m |
+| `data/tracks_r5` | 8 m | 5 m |
+| `data/tracks_r5_w4`, `_w3`, `_w2` | 4, 3, 2 m | 5 m |
+
+Width only affects which candidates are rejected for running too close together, which none of these widths change, so variants with the same turn limit have identical track shapes. Lowering the turn limit admits extra tracks with tighter turns: at 5 m, about 22% of tracks have a turn tighter than 6 m.
+
 ```bash
-uv run python -m racing_dagger.tracks                     # regenerate the splits
+uv run python -m racing_dagger.tracks                     # regenerate the default splits
+uv run python -m racing_dagger.tracks --width 2 --min-radius 5 --out data/tracks_r5_w2   # a variant
 uv run python -m racing_dagger.viz data/tracks/train.npz --out outputs/tracks_train.png
 uv run pytest
 ```

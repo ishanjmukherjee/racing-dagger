@@ -1,0 +1,44 @@
+{
+  "master_seed": 0,
+  "config": {
+    "n_control_min": 8,
+    "n_control_max": 14,
+    "radius_min": 40.0,
+    "radius_max": 80.0,
+    "radius_jitter": 0.45,
+    "angle_jitter": 0.6,
+    "width": 8.0,
+    "min_radius": 5.0,
+    "clearance": 4.0,
+    "spacing": 0.5,
+    "max_attempts": 1000
+  },
+  "splits": {
+    "train": {
+      "n_tracks": 1000,
+      "length_mean": 443.84753074157504,
+      "length_min": 216.40621201810524,
+      "length_max": 690.5724995668179,
+      "tightest_turn_radius_median": 8.126688992863365,
+      "tightest_turn_radius_min": 5.007678671868688,
+      "fraction_clockwise": 0.521,
+      "rejections": {
+        "too_sharp": 1939
+      },
+      "acceptance_rate": 0.3402517863218782
+    },
+    "test": {
+      "n_tracks": 200,
+      "length_mean": 452.0848627956101,
+      "length_min": 251.6510208448822,
+      "length_max": 697.4583430533656,
+      "tightest_turn_radius_median": 8.238424769142249,
+      "tightest_turn_radius_min": 5.0043049834286295,
+      "fraction_clockwise": 0.495,
+      "rejections": {
+        "too_sharp": 432
+      },
+      "acceptance_rate": 0.31645569620253167
+    }
+  }
+}

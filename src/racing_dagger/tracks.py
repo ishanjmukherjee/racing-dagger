@@ -293,9 +293,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--n-train", type=int, default=1000)
     parser.add_argument("--n-test", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--min-radius", type=float, default=TrackConfig.min_radius, help="tightest turn radius allowed, in meters"
+    )
+    parser.add_argument("--width", type=float, default=TrackConfig.width, help="track width, in meters")
     args = parser.parse_args(argv)
 
-    config = TrackConfig()
+    config = TrackConfig(min_radius=args.min_radius, width=args.width)
     summary = {"master_seed": args.seed, "config": dataclasses.asdict(config), "splits": {}}
     for split, n in (("train", args.n_train), ("test", args.n_test)):
         track_set, rejections = generate_split(split, n, args.seed, config)
