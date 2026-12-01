@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import pytest
 import torch
@@ -146,3 +147,14 @@ def test_without_a_selector_nothing_changes():
     result = train(data, PolicyConfig(width=16), TrainConfig(max_steps=1000, min_steps=1000, eval_every=250))
     assert result.selection == "validation" and math.isnan(result.drive_score)
     assert result.best_step == result.val_best_step
+
+
+def test_noise_applies_to_collection_only(tmp_path):
+    from racing_dagger.train import make_envs
+
+    collect_env, select_env, test_env = make_envs(Path("data/tracks_w2"), 0.3, 0.0)
+    assert collect_env.car_config.steer_noise == 0.3
+    assert select_env.car_config.steer_noise == 0.0 and test_env.car_config.steer_noise == 0.0
+    assert select_env.tracks.n_tracks == collect_env.tracks.n_tracks
+    same, same_select, _ = make_envs(Path("data/tracks_w2"), 0.0, 0.0)
+    assert same_select is same

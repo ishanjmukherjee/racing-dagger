@@ -8,12 +8,17 @@ collects an equal share of the labels:
   (``beta = 0``), and the expert labels every state it reaches before it
   crashes or the rollout ends.
 
-Each round needs enough labels for training to hold out a validation
-rollout, so the command line uses fewer rounds when the budget is too small
-for ``--rounds`` rounds of at least ``--min-round-labels`` labels each (two
-rollouts by default: 100 labels with 50-step rollouts, giving 5 rounds at 500
-labels, 3 at 300 and 2 at 200; 400 labels with 200-step rollouts).
-Reports record ``rounds_used``.
+Small budgets get fewer rounds. Round 0 trains on its data alone, so it
+needs at least two rollouts, one to hold out for validation
+(``--min-first-round-labels``, default two rollouts). Every later round adds
+to data that already holds those, so it needs only one full rollout
+(``--min-round-labels``, default one rollout); a smaller share would cut its
+rollouts short. The command line uses the most rounds, up to ``--rounds``,
+that fit, splitting the budget evenly when every round gets at least the
+first-round minimum and otherwise giving round 0 exactly that minimum and
+splitting the rest evenly. With 200-step rollouts that is 4 rounds at 1k
+labels (400, then 3 x 200), 9 at 2k and 10 from 3k up. Reports record
+``rounds_used`` and ``round_sizes``.
 
 After each round, a fresh network is trained from scratch on all labels so
 far with the same recipe behavior cloning uses (``train.train``). The policy
@@ -45,22 +50,29 @@ from typing import Callable
 import numpy as np
 import torch
 
-from racing_dagger.car import CarConfig
 from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
 from racing_dagger.rollout import Collection, Dataset, RacingEnv, StartConfig, collect
-from racing_dagger.train import TrainConfig, TrainResult, selection_split, train
+from racing_dagger.train import TrainConfig, TrainResult, make_envs, selection_split, train
 
 
-def rounds_for_budget(n_labels: int, max_rounds: int, min_round_labels: int) -> int:
-    """How many rounds fit a budget when every round needs at least ``min_round_labels``.
+def round_sizes(n_labels: int, max_rounds: int, first_min: int, later_min: int) -> list[int]:
+    """Labels per round: as many rounds as fit, up to ``max_rounds``.
 
-    The full ``max_rounds`` when the budget allows, otherwise as many as fit,
-    and never fewer than one (one round is behavior cloning).
+    Round 0 needs at least ``first_min`` labels and every later round at
+    least ``later_min``. When an even split gives every round ``first_min``,
+    the budget is split evenly; otherwise round 0 gets exactly ``first_min``
+    and the rest is split evenly. A budget below ``first_min`` is one round,
+    which is behavior cloning.
     """
-    if max_rounds < 1 or min_round_labels < 1:
-        raise ValueError("max_rounds and min_round_labels must be positive")
-    return max(1, min(max_rounds, n_labels // min_round_labels))
+    if min(max_rounds, first_min, later_min) < 1:
+        raise ValueError("max_rounds, first_min and later_min must be positive")
+    if n_labels < first_min:
+        return [n_labels]
+    rounds = min(max_rounds, 1 + (n_labels - first_min) // later_min)
+    if rounds == 1 or n_labels // rounds >= first_min:
+        return split_evenly(n_labels, rounds)
+    return [first_min] + split_evenly(n_labels - first_min, rounds - 1)
 
 
 def split_evenly(total: int, parts: int) -> list[int]:
@@ -111,11 +123,13 @@ def dagger(
     device: torch.device | str | None = None,
     track_ids: torch.Tensor | None = None,
     selector: Callable[[MLPPolicy], float] | None = None,
+    sizes: list[int] | None = None,
 ) -> DaggerResult:
     """Run DAgger with ``n_labels`` expert labels split evenly over ``rounds`` rounds.
 
     Rollouts start on ``track_ids`` if given. ``selector``, if given, is passed
-    to every round's training to choose its checkpoint by driving.
+    to every round's training to choose its checkpoint by driving. ``sizes``,
+    if given, are the labels per round and override the even split.
     """
     parts: list[Dataset] = []
     records: list[dict] = []
@@ -123,7 +137,11 @@ def dagger(
     result: TrainResult | None = None
     env_steps = n_rollouts = 0
     collect_seconds = train_seconds = 0.0
-    for i, n in enumerate(split_evenly(n_labels, rounds)):
+    if sizes is None:
+        sizes = split_evenly(n_labels, rounds)
+    elif sum(sizes) != n_labels:
+        raise ValueError(f"round sizes {sizes} do not sum to {n_labels}")
+    for i, n in enumerate(sizes):
         start = time.perf_counter()
         part = collect(
             env, n, horizon,
@@ -158,11 +176,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--labels", type=int, default=10_000)
     parser.add_argument("--rounds", type=int, default=10, help="rounds when the budget allows")
     parser.add_argument(
+        "--min-first-round-labels", type=int, default=None,
+        help="labels round 0 needs, enough to hold out a validation rollout (default: two rollouts)",
+    )
+    parser.add_argument(
         "--min-round-labels", type=int, default=None,
-        help="fewer rounds are used when a round would get fewer labels than this (default: two rollouts)",
+        help="labels every later round needs (default: one rollout)",
     )
     parser.add_argument("--horizon", type=int, default=50, help="steps per data-collection rollout")
-    parser.add_argument("--noise", type=float, default=0.0, help="steering noise std, for collection and evaluation")
+    parser.add_argument("--noise", type=float, default=0.0, help="steering noise std while collecting data")
+    parser.add_argument(
+        "--eval-noise", type=float, default=0.0,
+        help="steering noise std for evaluation and for choosing checkpoints by driving",
+    )
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
@@ -177,27 +203,29 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("outputs/dagger"))
     args = parser.parse_args(argv)
 
-    car = CarConfig(steer_noise=args.noise)
-    train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
-    test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
+    train_env, select_env, test_env = make_envs(args.tracks_dir, args.noise, args.eval_noise)
     gen = torch.Generator().manual_seed(args.seed)
-    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
+    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed, select_env)
 
-    min_round_labels = args.min_round_labels or 2 * args.horizon
-    rounds = rounds_for_budget(args.labels, args.rounds, min_round_labels)
+    sizes = round_sizes(
+        args.labels, args.rounds,
+        args.min_first_round_labels or 2 * args.horizon, args.min_round_labels or args.horizon,
+    )
     run = dagger(
-        train_env, args.labels, rounds, args.horizon,
+        train_env, args.labels, len(sizes), args.horizon,
         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
-        generator=gen, device=args.device, track_ids=track_ids, selector=selector,
+        generator=gen, device=args.device, track_ids=track_ids, selector=selector, sizes=sizes,
     )
     eval_summary, per_car = evaluate(test_env, run.policy, args.eval_cars, args.eval_laps, gen)
     report = {
         "method": "dagger",
-        "rounds_used": rounds,
+        "rounds_used": len(sizes),
+        "round_sizes": sizes,
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "collection": {
             "env_steps": run.env_steps,
             "n_rollouts": run.n_rollouts,
+            "n_crashed": sum(r["n_crashed"] for r in run.rounds),
             "seconds": run.collect_seconds,
         },
         "train": run.final_train.summary() | {"total_seconds_all_rounds": run.train_seconds},

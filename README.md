@@ -93,6 +93,8 @@ uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert
 
 **Choosing checkpoints by driving.** Validation error only measures imitation on states in the data, which for behavior cloning are the expert's. At 2 m wide, long training on large budgets kept lowering it while the policy drove worse and worse, so the lowest-validation checkpoint could be one of the worst drivers. By default, both training commands now hold out the last 100 of the 1000 training tracks (`--select-tracks 100`; data collection uses the other 900) and pass `train` an `evaluate.DrivingSelector`. It drives 64 cars for 400 steps from fixed starts on the held-out tracks and scores mean distance before crashing. Training scores the network every 10k steps, at the last step and at the lowest-validation checkpoint, and returns the best driver, breaking ties by validation error. This costs simulator steps but no expert labels, and DAgger's rounds use the same rule. `--select-tracks 0` restores choosing by validation error.
 
+**Steering noise during collection.** `--noise` sets the steering noise while collecting data: behavior cloning's expert rollouts and all of DAgger's rollouts, expert- and learner-driven. The expert's labels are the commands it intends, so noisy data shows it recovering from drift. `--eval-noise` (default 0) sets the noise for evaluation and for choosing checkpoints by driving, so runs collected at different noise levels are scored on the same test. Reports record how many collection rollouts crashed.
+
 The training command collects expert data in 50-step rollouts by default, trains, evaluates 500 cars for 1 lap, and writes `report.json`, `eval_cars.npz`, `policy.pt` and `curve.png`.
 
 ```bash
@@ -107,7 +109,7 @@ uv run python -m racing_dagger.train --labels 10000 --tracks-dir data/tracks_w3 
 uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w2 --labels 10000 --rounds 10 --out outputs/dagger
 ```
 
-Every round needs at least `--min-round-labels` labels (default two rollouts: 100 labels with 50-step rollouts, 400 with 200-step ones) so training can hold out a validation rollout; budgets too small for 10 such rounds use fewer (with 50-step rollouts, 5 at 500 labels, 3 at 300, 2 at 200), and the report records `rounds_used`. Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
+Small budgets get fewer rounds. Round 0 trains on its own data, so it needs two rollouts, one to hold out for validation (`--min-first-round-labels`, default two rollouts); every later round adds to that data and needs one full rollout (`--min-round-labels`, default one rollout). The most rounds up to 10 that fit are used, splitting the budget evenly when every round gets two rollouts and otherwise giving round 0 exactly two: with 200-step rollouts, 4 rounds at 1k labels (400, then 3 x 200), 9 at 2k, 10 from 3k up. The report records `rounds_used` and `round_sizes`. Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
 
 ## Exchange-rate sweep
 

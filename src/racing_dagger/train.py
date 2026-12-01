@@ -275,14 +275,35 @@ def train(
     )
 
 
+def make_envs(
+    tracks_dir: Path, collect_noise: float, eval_noise: float = 0.0
+) -> tuple[RacingEnv, RacingEnv, RacingEnv]:
+    """Environments for collecting data, choosing checkpoints, and evaluating.
+
+    Collection drives the training tracks with ``collect_noise``. Choosing
+    checkpoints by driving stands in for evaluation, so it drives the same
+    training tracks with ``eval_noise``, as evaluation does on the test
+    tracks. When the two noise levels match, one training environment serves
+    both.
+    """
+    train = RacingEnv.from_split(tracks_dir / "train.npz", car=CarConfig(steer_noise=collect_noise))
+    select = train if collect_noise == eval_noise else RacingEnv.from_split(
+        tracks_dir / "train.npz", car=CarConfig(steer_noise=eval_noise)
+    )
+    test = RacingEnv.from_split(tracks_dir / "test.npz", car=CarConfig(steer_noise=eval_noise))
+    return train, select, test
+
+
 def selection_split(
-    env: RacingEnv, n_select: int, seed: int
+    env: RacingEnv, n_select: int, seed: int, select_env: RacingEnv | None = None
 ) -> tuple[torch.Tensor | None, DrivingSelector | None]:
     """Hold out the last ``n_select`` training tracks for choosing checkpoints by driving.
 
     Returns the tracks data collection may use and a selector scoring
-    policies on the held-out ones. With ``n_select = 0``, every track is
-    usable and checkpoints are chosen by validation error.
+    policies on the held-out ones, driving in ``select_env`` (same tracks,
+    possibly different noise) if given, else in ``env``. With
+    ``n_select = 0``, every track is usable and checkpoints are chosen by
+    validation error.
     """
     if n_select <= 0:
         return None, None
@@ -290,7 +311,7 @@ def selection_split(
     if n_select >= k:
         raise ValueError(f"cannot hold out {n_select} of {k} training tracks")
     held_out = torch.arange(k - n_select, k, device=env.device)
-    return torch.arange(k - n_select, device=env.device), DrivingSelector(env, held_out, seed=seed)
+    return torch.arange(k - n_select, device=env.device), DrivingSelector(select_env or env, held_out, seed=seed)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -304,7 +325,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--tracks-dir", type=Path, default=Path("data/tracks"), help="holds train.npz and test.npz")
     parser.add_argument("--labels", type=int, default=100_000)
     parser.add_argument("--horizon", type=int, default=50, help="steps per data-collection rollout")
-    parser.add_argument("--noise", type=float, default=0.0, help="steering noise std, for collection and evaluation")
+    parser.add_argument("--noise", type=float, default=0.0, help="steering noise std while collecting data")
+    parser.add_argument(
+        "--eval-noise", type=float, default=0.0,
+        help="steering noise std for evaluation and for choosing checkpoints by driving",
+    )
     parser.add_argument("--start-lateral", type=float, default=0.0)
     parser.add_argument("--start-heading", type=float, default=0.0)
     parser.add_argument("--width", type=int, default=64)
@@ -321,11 +346,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("outputs/bc"))
     args = parser.parse_args(argv)
 
-    car = CarConfig(steer_noise=args.noise)
-    train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
-    test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
+    train_env, select_env, test_env = make_envs(args.tracks_dir, args.noise, args.eval_noise)
     gen = torch.Generator().manual_seed(args.seed)
-    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
+    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed, select_env)
 
     t0 = time.perf_counter()
     expert = collect(
@@ -344,7 +367,12 @@ def main(argv: list[str] | None = None) -> None:
     report = {
         "method": "bc",
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
-        "collection": {"env_steps": expert.env_steps, "n_rollouts": expert.n_rollouts, "seconds": collect_seconds},
+        "collection": {
+            "env_steps": expert.env_steps,
+            "n_rollouts": expert.n_rollouts,
+            "n_crashed": expert.n_crashed,
+            "seconds": collect_seconds,
+        },
         "train": result.summary(),
         "ray_balance_val_mse": ray_val,
         "eval": eval_summary,

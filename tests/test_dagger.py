@@ -90,12 +90,28 @@ def test_same_seed_same_result(env):
     assert a.final_train.val_mse == b.final_train.val_mse
 
 
-def test_rounds_shrink_only_when_the_budget_is_too_small():
-    from racing_dagger.dagger import rounds_for_budget
+def test_round_sizes_give_round_zero_two_rollouts_and_later_rounds_one():
+    from racing_dagger.dagger import round_sizes
 
-    assert rounds_for_budget(100_000, 10, 100) == 10
-    assert rounds_for_budget(1000, 10, 100) == 10
-    assert rounds_for_budget(500, 10, 100) == 5
-    assert rounds_for_budget(300, 10, 100) == 3
-    assert rounds_for_budget(200, 10, 100) == 2
-    assert rounds_for_budget(50, 10, 100) == 1
+    # 200-step rollouts: round 0 needs 400 labels, later rounds 200.
+    assert round_sizes(1000, 10, 400, 200) == [400, 200, 200, 200]
+    assert round_sizes(2000, 10, 400, 200) == [400] + [200] * 8
+    assert round_sizes(3000, 10, 400, 200) == [400] + [289] * 8 + [288]
+    assert round_sizes(5500, 10, 400, 200) == [550] * 10
+    assert round_sizes(100_000, 10, 400, 200) == [10_000] * 10
+    assert round_sizes(500, 10, 400, 200) == [500]
+    assert round_sizes(300, 10, 400, 200) == [300]
+    # 50-step rollouts.
+    assert round_sizes(1000, 10, 100, 50) == [100] * 10
+    assert round_sizes(300, 10, 100, 50) == [100, 50, 50, 50, 50]
+    for n in (450, 999, 3001, 12_345):
+        sizes = round_sizes(n, 10, 400, 200)
+        assert sum(sizes) == n and sizes[0] >= 400 and min(sizes[1:], default=200) >= 200
+
+
+def test_dagger_follows_given_round_sizes(env):
+    run = dagger(env, 600, rounds=3, horizon=50, policy_config=SMALL, train_config=QUICK,
+                 generator=torch.Generator().manual_seed(0), sizes=[300, 150, 150])
+    assert [r["n_labels"] for r in run.rounds] == [300, 150, 150]
+    with pytest.raises(ValueError):
+        dagger(env, 600, rounds=2, horizon=50, policy_config=SMALL, train_config=QUICK, sizes=[300, 200])
