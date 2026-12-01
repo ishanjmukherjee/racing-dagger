@@ -107,7 +107,7 @@ uv run python -m racing_dagger.train --labels 10000 --tracks-dir data/tracks_w3 
 uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w2 --labels 10000 --rounds 10 --out outputs/dagger
 ```
 
-Every round needs at least `--min-round-labels` labels (default 100, two 50-step rollouts) so training can hold out a validation rollout; budgets too small for 10 such rounds use fewer (5 at 500 labels, 3 at 300, 2 at 200), and the report records `rounds_used`. Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
+Every round needs at least `--min-round-labels` labels (default two rollouts: 100 labels with 50-step rollouts, 400 with 200-step ones) so training can hold out a validation rollout; budgets too small for 10 such rounds use fewer (with 50-step rollouts, 5 at 500 labels, 3 at 300, 2 at 200), and the report records `rounds_used`. Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
 
 ## Exchange-rate sweep
 

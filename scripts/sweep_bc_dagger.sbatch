@@ -11,6 +11,8 @@
 # plan resumes an interrupted sweep.
 #
 # Width 8 m reads data/tracks; any other width w reads data/tracks_w<w>.
+# EXTRA_ARGS is appended to every run's command line, e.g.
+# EXTRA_ARGS="--horizon 200" for 200-step data-collection rollouts.
 #
 # Prerequisite: `uv sync --frozen` has been run in the repository. From the
 # repository root:
@@ -53,7 +55,7 @@ for ((i = TASK; i < ${#plan[@]}; i += NTASKS)); do
   [[ $width == 8 ]] && tracks=data/tracks
   module=$([[ $method == bc ]] && echo train || echo dagger)
   commands+=("OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 $PY -m racing_dagger.$module \
---tracks-dir $tracks --labels $labels --seed $seed --out $run > $run.log 2>&1 \
+--tracks-dir $tracks --labels $labels --seed $seed ${EXTRA_ARGS:-} --out $run > $run.log 2>&1 \
 && echo \"\$(date +%T) done $run\" || echo \"\$(date +%T) FAILED $run\"")
 done
 

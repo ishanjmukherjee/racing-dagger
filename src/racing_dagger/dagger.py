@@ -10,8 +10,9 @@ collects an equal share of the labels:
 
 Each round needs enough labels for training to hold out a validation
 rollout, so the command line uses fewer rounds when the budget is too small
-for ``--rounds`` rounds of at least ``--min-round-labels`` labels each (100,
-two 50-step rollouts, by default): 5 rounds at 500 labels, 3 at 300, 2 at 200.
+for ``--rounds`` rounds of at least ``--min-round-labels`` labels each (two
+rollouts by default: 100 labels with 50-step rollouts, giving 5 rounds at 500
+labels, 3 at 300 and 2 at 200; 400 labels with 200-step rollouts).
 Reports record ``rounds_used``.
 
 After each round, a fresh network is trained from scratch on all labels so
@@ -157,8 +158,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--labels", type=int, default=10_000)
     parser.add_argument("--rounds", type=int, default=10, help="rounds when the budget allows")
     parser.add_argument(
-        "--min-round-labels", type=int, default=100,
-        help="fewer rounds are used when a round would get fewer labels than this (default: two 50-step rollouts)",
+        "--min-round-labels", type=int, default=None,
+        help="fewer rounds are used when a round would get fewer labels than this (default: two rollouts)",
     )
     parser.add_argument("--horizon", type=int, default=50, help="steps per data-collection rollout")
     parser.add_argument("--noise", type=float, default=0.0, help="steering noise std, for collection and evaluation")
@@ -182,7 +183,8 @@ def main(argv: list[str] | None = None) -> None:
     gen = torch.Generator().manual_seed(args.seed)
     track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
 
-    rounds = rounds_for_budget(args.labels, args.rounds, args.min_round_labels)
+    min_round_labels = args.min_round_labels or 2 * args.horizon
+    rounds = rounds_for_budget(args.labels, args.rounds, min_round_labels)
     run = dagger(
         train_env, args.labels, rounds, args.horizon,
         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
