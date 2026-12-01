@@ -113,7 +113,7 @@ Small budgets get fewer rounds. Round 0 trains on its own data, so it needs two 
 
 ## Exchange-rate sweep
 
-`scripts/plan_sweep.sh` lists the runs of a grid (methods, track widths, label budgets, seeds) that don't have a report yet, one per line. `scripts/sweep_bc_dagger.sbatch` runs such a plan as a Slurm job array, one single-threaded run per core, each array task taking every N-th line so tasks share DAgger and behavior-cloning work. Width 8 m reads `data/tracks`; any other width `w` reads `data/tracks_w<w>`. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
+`scripts/plan_sweep.sh` lists the runs of a grid (methods, track widths, label budgets, seeds) that don't have a report yet, one per line. `scripts/sweep_bc_dagger.sbatch` runs such a plan as a Slurm job array, one single-threaded run per core, each array task taking every N-th line so tasks share DAgger and behavior-cloning work. Width 8 m reads `data/tracks`; any other width `w` reads `data/tracks_w<w>`. A plan line may end with its own output directory and extra arguments (`LINE_SUFFIX` in `plan_sweep.sh`), so plans for several settings, such as noise levels, can be concatenated and run as one job. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
 
 ```bash
 # on the cluster, from the repo root

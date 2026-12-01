@@ -2,7 +2,9 @@
 # BC vs. DAgger exchange-rate sweep, spread over a Slurm job array.
 #
 # Runs the lines of a plan file written by scripts/plan_sweep.sh, each
-# "method width labels seed". Every run is a single-threaded process on its
+# "method width labels seed [outdir [extra args...]]". A line's outdir, if
+# given, replaces OUT for that run, and its extra arguments are added to the
+# run's command line after EXTRA_ARGS. Every run is a single-threaded process on its
 # own core. Array task k runs lines k, k + N, k + 2N, ... where N is the array
 # size, all at once on its own cores, so the plan should have at most
 # N x cpus-per-task lines for everything to run in one wave. Wall time is set
@@ -48,14 +50,16 @@ fi
 mapfile -t plan < "$PLAN"
 commands=()
 for ((i = TASK; i < ${#plan[@]}; i += NTASKS)); do
-  read -r method width labels seed <<< "${plan[$i]}"
-  run="$OUT/${method}_w${width}_N${labels}_seed${seed}"
+  read -r method width labels seed out extra <<< "${plan[$i]}"
+  out=${out:-$OUT}
+  mkdir -p "$out"
+  run="$out/${method}_w${width}_N${labels}_seed${seed}"
   [[ -f "$run/report.json" ]] && continue
   tracks=data/tracks_w$width
   [[ $width == 8 ]] && tracks=data/tracks
   module=$([[ $method == bc ]] && echo train || echo dagger)
   commands+=("OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 $PY -m racing_dagger.$module \
---tracks-dir $tracks --labels $labels --seed $seed ${EXTRA_ARGS:-} --out $run > $run.log 2>&1 \
+--tracks-dir $tracks --labels $labels --seed $seed ${EXTRA_ARGS:-} ${extra:-} --out $run > $run.log 2>&1 \
 && echo \"\$(date +%T) done $run\" || echo \"\$(date +%T) FAILED $run\"")
 done
 
