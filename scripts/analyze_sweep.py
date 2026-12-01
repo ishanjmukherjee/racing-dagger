@@ -12,7 +12,8 @@ SWEEP_DIR and writes ``exchange_rate.json`` and three figures to OUT_DIR:
   held-out training states.
 
 The labels a method needs for a level come from its mean curve over seeds,
-made non-decreasing in budget and interpolated on log labels. A level BC never
+made non-decreasing in budget by isotonic regression and interpolated on log
+labels. A level BC never
 reaches gives a lower bound on R; a level both methods clear at the smallest
 budget, or DAgger never reaches, gives none.
 
@@ -49,50 +50,77 @@ for report in sorted(root.glob("*/report.json")):
             "val_mse": r["train"]["val_mse"],
             "train_seconds": r["train"].get("total_seconds_all_rounds", r["train"]["seconds"]),
             "env_steps": r["collection"]["env_steps"],
+            "rounds": r.get("rounds_used", r["args"].get("rounds", 1)) if r.get("method") == "dagger" else 1,
         }
     )
 
 METHODS = ["bc", "dagger"]
 WIDTHS = sorted({k[1] for k in runs}, reverse=True)
 BUDGETS = sorted({k[2] for k in runs})
+
+
+def budgets(width):
+    """Budgets with runs of both methods at this width."""
+    return [n for n in BUDGETS if runs[("bc", width, n)] and runs[("dagger", width, n)]]
+
+
 LEVELS = np.round(np.arange(0.30, 0.951, 0.05), 2)
 rng = np.random.default_rng(0)
 
 
+def isotonic(ys):
+    """Closest non-decreasing sequence in least squares (pool adjacent violators).
+
+    Unlike a running maximum, a single lucky budget does not lift every larger
+    budget: neighbors that go the wrong way are averaged together.
+    """
+    blocks = []  # [mean, count]
+    for y in ys:
+        blocks.append([float(y), 1])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            m2, c2 = blocks.pop()
+            m1, c1 = blocks.pop()
+            blocks.append([(m1 * c1 + m2 * c2) / (c1 + c2), c1 + c2])
+    return np.concatenate([[m] * c for m, c in blocks])
+
+
 def curve(method, width, field="crash_free", resample=False):
-    """Mean over seeds at each budget, made non-decreasing in budget."""
+    """Mean over seeds at each budget, made non-decreasing by isotonic regression."""
     ys = []
-    for n in BUDGETS:
+    for n in budgets(width):
         vals = np.array([r[field] for r in runs[(method, width, n)]])
         if resample:
             vals = rng.choice(vals, size=len(vals), replace=True)
         ys.append(vals.mean())
-    return np.maximum.accumulate(np.array(ys))
+    return isotonic(ys)
 
 
-def labels_needed(ys, level):
+def labels_needed(ys, level, bs):
     """Budget at which a non-decreasing curve first reaches `level`, interpolated on log N.
 
     Returns (value, kind): kind is "ok", "below" (reached at the smallest budget, so
     the true value is at most that), or "never" (not reached at the largest budget).
     """
-    logn = np.log(BUDGETS)
+    logn = np.log(bs)
     if ys[0] >= level:
-        return BUDGETS[0], "below"
+        return bs[0], "below"
     if ys[-1] < level:
-        return BUDGETS[-1], "never"
+        return bs[-1], "never"
     j = int(np.argmax(ys >= level))
-    frac = (level - ys[j - 1]) / (ys[j] - ys[j - 1])
+    # Pooled stretches are flat, so step back to the last budget strictly below.
+    i = j - 1
+    frac = (level - ys[i]) / (ys[j] - ys[i])
     return float(np.exp(logn[j - 1] + frac * (logn[j] - logn[j - 1]))), "ok"
 
 
 def exchange(width, resample=False):
     """R(p) per level: (value, kind) with kind in ok / lower (BC never got there) / none."""
     bc, dg = curve("bc", width, resample=resample), curve("dagger", width, resample=resample)
+    bs = budgets(width)
     res = []
     for p in LEVELS:
-        nb, kb = labels_needed(bc, p)
-        nd, kd = labels_needed(dg, p)
+        nb, kb = labels_needed(bc, p, bs)
+        nd, kd = labels_needed(dg, p, bs)
         if kd == "never" or kd == "below" and kb == "below":
             res.append((np.nan, "none"))  # DAgger never reaches it, or both reach it below the grid
         elif kb == "never":
@@ -107,6 +135,7 @@ for w in WIDTHS:
     point = exchange(w)
     boots = np.array([[v for v, k in exchange(w, resample=True)] for _ in range(1000)])
     summary[w] = {
+        "budgets": budgets(w),
         "levels": LEVELS.tolist(),
         "R": [v for v, _ in point],
         "kind": [k for _, k in point],
@@ -119,7 +148,7 @@ for w in WIDTHS:
 
 SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
-METHOD_NAME = {"bc": "behavior cloning", "dagger": "DAgger (10 rounds)"}
+METHOD_NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 # Ordinal blue ramp: lighter for wider (easier) tracks, darker for narrower.
 RAMP = ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b", "#0a2a52"]
 WIDTH_COLOR = {w: RAMP[i] for i, w in enumerate(WIDTHS)}
@@ -133,9 +162,14 @@ def style(ax):
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def budget_axis(ax):
+def label(n):
+    return f"{n // 1000}k" if n >= 1000 else str(n)
+
+
+def budget_axis(ax, bs):
     ax.set_xscale("log")
-    ax.set_xticks(BUDGETS, [f"{n // 1000}k" for n in BUDGETS])
+    # Ticks at every budget; labels skip 300, which would run into 200 and 500.
+    ax.set_xticks(bs, ["" if n == 300 else label(n) for n in bs])
     ax.minorticks_off()
     ax.set_xlabel("expert labels")
 
@@ -147,18 +181,30 @@ for ax, w in zip(axes, WIDTHS):
     ax.axhline(100, color=MUTED, lw=1, ls=(0, (4, 3)))
     for method, shift in (("bc", 0.95), ("dagger", 1.05)):
         c = METHOD_COLOR[method]
+        bs = budgets(w)
         means, lo, hi = [], [], []
-        for n in BUDGETS:
+        for n in bs:
             v = 100 * np.array([r["crash_free"] for r in runs[(method, w, n)]])
             ax.scatter([n * shift] * len(v), v, s=22, color=c, alpha=0.4, edgecolor=SURFACE, lw=1, zorder=3)
             means.append(v.mean()); lo.append(v.min()); hi.append(v.max())
-        ax.fill_between(BUDGETS, lo, hi, color=c, alpha=0.10, lw=0)
-        ax.plot(BUDGETS, means, color=c, lw=2, marker="o", ms=7, mec=SURFACE, mew=1.5, zorder=4, label=METHOD_NAME[method])
+        ax.fill_between(bs, lo, hi, color=c, alpha=0.10, lw=0)
+        ax.plot(bs, means, color=c, lw=2, zorder=4, label=METHOD_NAME[method])
+        # Hollow markers: DAgger used fewer than 10 rounds at this budget.
+        few = np.array([method == "dagger" and min(r["rounds"] for r in runs[(method, w, n)]) < 10 for n in bs])
+        ax.scatter(np.array(bs)[~few], np.array(means)[~few], s=50, color=c, edgecolor=SURFACE, lw=1.5, zorder=5)
+        if few.any():
+            ax.scatter(np.array(bs)[few], np.array(means)[few], s=50, color=SURFACE, edgecolor=c, lw=1.8, zorder=5,
+                       label="DAgger with fewer than 10 rounds (small budget)")
     ax.set_title(f"track width {w:g} m", fontsize=10)
     ax.set_ylim(-4, 106)
-    budget_axis(ax)
+    budget_axis(ax, budgets(w))
 axes[0].set_ylabel("crash-free laps on test tracks (%)")
-axes[0].legend(loc="lower right", fontsize=8, frameon=False)
+h, l = [], []
+for a in axes:
+    for hh, ll in zip(*a.get_legend_handles_labels()):
+        if ll not in l:
+            h.append(hh); l.append(ll)
+axes[0].legend(h, l, loc="lower right", fontsize=8, frameon=False)
 fig.suptitle("Figure 1. Performance vs. labels. Dots: seeds; line: mean; band: seed range.", fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig1_performance.png", dpi=140, facecolor=SURFACE)
@@ -206,14 +252,15 @@ for ax, w in zip(axes, WIDTHS):
     style(ax)
     for method in METHODS:
         c = METHOD_COLOR[method]
-        gm = lambda f: [np.exp(np.mean(np.log([r[f] for r in runs[(method, w, n)]]))) for n in BUDGETS]
-        ax.plot(BUDGETS, gm("learner_mse"), color=c, lw=2, marker="o", ms=6, mec=SURFACE, mew=1.2,
+        bs = budgets(w)
+        gm = lambda f: [np.exp(np.mean(np.log([r[f] for r in runs[(method, w, n)]]))) for n in bs]
+        ax.plot(bs, gm("learner_mse"), color=c, lw=2, marker="o", ms=6, mec=SURFACE, mew=1.2,
                 label=f"{METHOD_NAME[method]}: on its own driving states")
-        ax.plot(BUDGETS, gm("val_mse"), color=c, lw=1.5, ls=(0, (2, 2)), marker="s", ms=4, mec=SURFACE, mew=1,
+        ax.plot(bs, gm("val_mse"), color=c, lw=1.5, ls=(0, (2, 2)), marker="s", ms=4, mec=SURFACE, mew=1,
                 label=f"{METHOD_NAME[method]}: on held-out training states")
     ax.set_yscale("log")
     ax.set_title(f"track width {w:g} m", fontsize=10)
-    budget_axis(ax)
+    budget_axis(ax, budgets(w))
 axes[0].set_ylabel("imitation error (mean squared steering)")
 h, l = axes[-1].get_legend_handles_labels()
 fig.legend(h, l, loc="lower center", ncol=2, fontsize=8, frameon=False)
@@ -224,11 +271,12 @@ fig.savefig(out / "fig3_imitation_error.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
 
 # Console table.
-print(f"{'method':>7} {'width':>5} " + " ".join(f"{n // 1000:>5}k" for n in BUDGETS) + "   (mean crash-free over seeds)")
+print(f"{'method':>7} {'width':>5} " + " ".join(f"{label(n):>6}" for n in BUDGETS) + "   (mean crash-free over seeds)")
 for w in WIDTHS:
     for method in METHODS:
-        row = [100 * np.mean([r["crash_free"] for r in runs[(method, w, n)]]) for n in BUDGETS]
-        print(f"{method:>7} {w:>5g} " + " ".join(f"{v:5.0f}%" for v in row))
+        row = [f"{100 * np.mean([r['crash_free'] for r in runs[(method, w, n)]]):5.0f}%" if n in budgets(w) else "     -"
+               for n in BUDGETS]
+        print(f"{method:>7} {w:>5g} " + " ".join(row))
 print("\nexchange rate R(p):")
 for w in WIDTHS:
     s = summary[w]
