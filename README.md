@@ -11,7 +11,7 @@ The default splits are 8 m wide with turns no tighter than 6 m. Harder variants 
 | Directory | Width | Tightest turn allowed |
 |---|---|---|
 | `data/tracks` | 8 m | 6 m |
-| `data/tracks_w6`, `_w4`, `_w3`, `_w2.5`, `_w2` | 6, 4, 3, 2.5, 2 m | 6 m |
+| `data/tracks_w6`, `_w4`, `_w3`, `_w2.75`, `_w2.5`, `_w2.25`, `_w2` | 6, 4, 3, 2.75, 2.5, 2.25, 2 m | 6 m |
 | `data/tracks_r5` | 8 m | 5 m |
 | `data/tracks_r5_w4`, `_w3`, `_w2` | 4, 3, 2 m | 5 m |
 
