@@ -260,6 +260,7 @@ def main(argv: list[str] | None = None) -> None:
 
     eval_summary, per_car = evaluate(test_env, result.policy, args.eval_cars, args.eval_laps, gen)
     report = {
+        "method": "bc",
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "collection": {"env_steps": expert.env_steps, "n_rollouts": expert.n_rollouts, "seconds": collect_seconds},
         "train": result.summary(),

@@ -96,3 +96,13 @@ The training command collects expert data in 50-step rollouts by default, trains
 ```bash
 uv run python -m racing_dagger.train --labels 10000 --tracks-dir data/tracks_w3 --out outputs/bc   # BC, then drive on test tracks
 ```
+
+## DAgger
+
+`racing_dagger.dagger.dagger(env, n_labels, rounds=10, ...)` splits the label budget evenly over the rounds. Round 0 is expert-driven, exactly like behavior-cloning data. Every later round lets the previous round's policy drive (`beta = 0`) while the expert labels each state it reaches, and adds those labels to the pile. After each round a fresh network trains on all labels so far with the same recipe as behavior cloning; the last round's network is returned. Rollout length, random starts, training and evaluation all match behavior cloning, so the methods differ only in which states get labeled.
+
+```bash
+uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w2 --labels 10000 --rounds 10 --out outputs/dagger
+```
+
+Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
