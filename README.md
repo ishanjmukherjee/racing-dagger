@@ -106,3 +106,12 @@ uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w2 --labels 10000
 ```
 
 Its `report.json` has the same fields as behavior cloning's, plus one record per round: labels, rollouts, crashes, and the learner's error against the expert on the states it drove into.
+
+## Exchange-rate sweep
+
+`scripts/sweep_bc_dagger.sbatch` runs behavior cloning and DAgger over track widths, label budgets and seeds as a Slurm job array, one single-threaded run per core, skipping runs that already have a report. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
+
+```bash
+sbatch --array=0-19 --cpus-per-task=6 scripts/sweep_bc_dagger.sbatch      # on the cluster, from the repo root
+uv run python scripts/analyze_sweep.py outputs/sweep_bc_dagger outputs/sweep_bc_dagger/analysis
+```

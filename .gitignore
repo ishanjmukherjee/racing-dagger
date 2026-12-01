@@ -14,3 +14,6 @@ wheels/
 
 # Generated figures, videos and run outputs
 outputs/
+
+# Slurm job logs
+slurm_logs/
