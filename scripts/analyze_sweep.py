@@ -6,7 +6,8 @@ SWEEP_DIR and writes ``exchange_rate.json`` and three figures to OUT_DIR:
 * Figure 1: crash-free rate against labels, one panel per track width,
 * Figure 2: exchange rate R = BC labels / DAgger labels against performance
   level, one line per width, with 10th-90th percentile bands from resampling
-  seeds,
+  seeds. Open markers and triangles are lower bounds: DAgger already cleared
+  the level at the smallest budget, or BC never reached it,
 * Figure 3: each method's imitation error on its own driving states and on
   held-out training states.
 
@@ -173,20 +174,26 @@ for w in WIDTHS:
     x = 100 * np.array(s["levels"])
     R = np.array(s["R"], dtype=float)
     kind = np.array(s["kind"])
-    ok = np.isin(kind, ["ok", "upper_d"])
     c = WIDTH_COLOR[w]
+    ok = kind == "ok"
     if ok.any():
         ax.plot(x[ok], R[ok], color=c, lw=2, marker="o", ms=6, mec=SURFACE, mew=1.2, label=f"width {w:g} m")
         p10, p90 = np.array(s["R_p10"]), np.array(s["R_p90"])
         ax.fill_between(x[ok], p10[ok], p90[ok], color=c, alpha=0.15, lw=0)
+    # DAgger already cleared the level at the smallest budget, so its true
+    # label count is lower and R is at least the value shown.
+    early = kind == "upper_d"
+    if early.any():
+        ax.plot(x[early], R[early], color=c, lw=1.2, ls=(0, (2, 2)), marker="o", ms=6, mfc=SURFACE, mec=c, mew=1.5,
+                label=f"width {w:g} m: at least (DAgger reached it at the smallest budget)")
     low = kind == "lower"
     if low.any():
         ax.scatter(x[low], R[low], marker="^", s=50, color=c, edgecolor=SURFACE, lw=1,
-                   label=f"width {w:g} m: BC never reaches it (lower bound)", zorder=4)
+                   label=f"width {w:g} m: at least (BC never reaches it)", zorder=4)
 ax.set_yscale("log")
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-ax.legend(fontsize=8, frameon=False, loc="center left")
+ax.legend(fontsize=7, frameon=False, loc="upper left")
 ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
              "Bands: 10th-90th percentile over seed bootstraps.", fontsize=10)
 fig.tight_layout()
@@ -229,6 +236,6 @@ for w in WIDTHS:
     for p, R, k in zip(s["levels"], s["R"], s["kind"]):
         if k == "none":
             continue
-        cells.append(f"{int(p * 100)}%: {'>' if k == 'lower' else ''}{R:.1f}")
+        cells.append(f"{int(p * 100)}%: {'>=' if k in ('lower', 'upper_d') else ''}{R:.1f}")
     print(f"  width {w:g} m: " + ", ".join(cells))
 print(f"\nwrote figures and exchange_rate.json to {out}")
