@@ -88,3 +88,14 @@ def test_same_seed_same_result(env):
     a, b = go(), go()
     torch.testing.assert_close(a.data.obs, b.data.obs)
     assert a.final_train.val_mse == b.final_train.val_mse
+
+
+def test_rounds_shrink_only_when_the_budget_is_too_small():
+    from racing_dagger.dagger import rounds_for_budget
+
+    assert rounds_for_budget(100_000, 10, 100) == 10
+    assert rounds_for_budget(1000, 10, 100) == 10
+    assert rounds_for_budget(500, 10, 100) == 5
+    assert rounds_for_budget(300, 10, 100) == 3
+    assert rounds_for_budget(200, 10, 100) == 2
+    assert rounds_for_budget(50, 10, 100) == 1

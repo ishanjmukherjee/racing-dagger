@@ -8,6 +8,12 @@ collects an equal share of the labels:
   (``beta = 0``), and the expert labels every state it reaches before it
   crashes or the rollout ends.
 
+Each round needs enough labels for training to hold out a validation
+rollout, so the command line uses fewer rounds when the budget is too small
+for ``--rounds`` rounds of at least ``--min-round-labels`` labels each (100,
+two 50-step rollouts, by default): 5 rounds at 500 labels, 3 at 300, 2 at 200.
+Reports record ``rounds_used``.
+
 After each round, a fresh network is trained from scratch on all labels so
 far with the same recipe behavior cloning uses (``train.train``). The policy
 returned is the one from the last round, trained on all ``n_labels`` labels.
@@ -43,6 +49,17 @@ from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
 from racing_dagger.rollout import Collection, Dataset, RacingEnv, StartConfig, collect
 from racing_dagger.train import TrainConfig, TrainResult, selection_split, train
+
+
+def rounds_for_budget(n_labels: int, max_rounds: int, min_round_labels: int) -> int:
+    """How many rounds fit a budget when every round needs at least ``min_round_labels``.
+
+    The full ``max_rounds`` when the budget allows, otherwise as many as fit,
+    and never fewer than one (one round is behavior cloning).
+    """
+    if max_rounds < 1 or min_round_labels < 1:
+        raise ValueError("max_rounds and min_round_labels must be positive")
+    return max(1, min(max_rounds, n_labels // min_round_labels))
 
 
 def split_evenly(total: int, parts: int) -> list[int]:
@@ -138,7 +155,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--tracks-dir", type=Path, default=Path("data/tracks"), help="holds train.npz and test.npz")
     parser.add_argument("--labels", type=int, default=10_000)
-    parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument("--rounds", type=int, default=10, help="rounds when the budget allows")
+    parser.add_argument(
+        "--min-round-labels", type=int, default=100,
+        help="fewer rounds are used when a round would get fewer labels than this (default: two 50-step rollouts)",
+    )
     parser.add_argument("--horizon", type=int, default=50, help="steps per data-collection rollout")
     parser.add_argument("--noise", type=float, default=0.0, help="steering noise std, for collection and evaluation")
     parser.add_argument("--width", type=int, default=64)
@@ -161,14 +182,16 @@ def main(argv: list[str] | None = None) -> None:
     gen = torch.Generator().manual_seed(args.seed)
     track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
 
+    rounds = rounds_for_budget(args.labels, args.rounds, args.min_round_labels)
     run = dagger(
-        train_env, args.labels, args.rounds, args.horizon,
+        train_env, args.labels, rounds, args.horizon,
         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
         generator=gen, device=args.device, track_ids=track_ids, selector=selector,
     )
     eval_summary, per_car = evaluate(test_env, run.policy, args.eval_cars, args.eval_laps, gen)
     report = {
         "method": "dagger",
+        "rounds_used": rounds,
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "collection": {
             "env_steps": run.env_steps,
