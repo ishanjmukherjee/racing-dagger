@@ -15,6 +15,11 @@ The bounds limit the second by up to about T times the first for behavior
 cloning and keep them close for DAgger, so the vertical gap between a
 method's two lines is the measured covariate shift.
 
+Two more figures show the spread across seeds, one per error type
+(OUT with ``_own_spread`` and ``_heldout_spread`` added): the geometric mean
+as a line and the 10th-90th percentile across seeds as a band. With 5 DAgger
+seeds that band is close to their full range.
+
 Usage: uv run python scripts/fig3_grid.py OUT.png NOISE=SWEEP_DIR [NOISE=SWEEP_DIR ...]
 """
 
@@ -93,6 +98,53 @@ fig.suptitle("Figure 3 across collection noise: disagreement with the expert, ge
              "DAgger's mix expert and learner states.", fontsize=10)
 fig.tight_layout(rect=(0, 0.03, 1, 0.965))
 fig.savefig(out, dpi=140, facecolor=SURFACE)
+
+# Spread figures: one per error type, geometric mean with a 10th-90th percentile band.
+SPREAD = {"own": ("learner", "on its own noise-free driving states"),
+          "heldout": ("val", "on held-out training states (expert states for BC; mixed for DAgger)")}
+for key, (field, what) in SPREAD.items():
+    fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
+                             sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+    for r, noise in enumerate(noises):
+        runs = data[noise]
+        for c, w in enumerate(widths):
+            ax = axes[r, c]
+            ax.set_facecolor(SURFACE)
+            ax.grid(True, color=GRID, lw=0.8)
+            ax.spines[["top", "right"]].set_visible(False)
+            bs = sorted({k[2] for k in runs if k[1] == w and runs[("bc", w, k[2])][field]
+                         and runs[("dagger", w, k[2])][field]})
+            for method in ("bc", "dagger"):
+                vals = [np.asarray(runs[(method, w, n)][field], dtype=float) for n in bs]
+                vals = [v[v > 0] for v in vals]
+                lo = [np.percentile(v, 10) for v in vals]
+                hi = [np.percentile(v, 90) for v in vals]
+                ax.fill_between(bs, lo, hi, color=COLOR[method], alpha=0.18, lw=0)
+                ax.plot(bs, [gmean(v) for v in vals], color=COLOR[method], lw=1.8, marker="o", ms=3.5,
+                        mec=SURFACE, mew=0.8,
+                        label=f"{NAME[method]}: geometric mean ({'25' if method == 'bc' else '5'} seeds)")
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
+            ax.minorticks_off()
+            if r == 0:
+                ax.set_title(f"width {w:g} m", fontsize=10)
+            if c == 0:
+                ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
+            if r == len(noises) - 1:
+                ax.set_xlabel("expert labels")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.18, lw=0))
+    labels.append("10th-90th percentile across seeds")
+    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=8, frameon=False)
+    fig.suptitle(f"Disagreement with the expert {what}, by collection noise.\n"
+                 "Line: geometric mean over seeds; band: 10th-90th percentile across seeds. Evaluation is noise-free.",
+                 fontsize=10)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.965))
+    spread_out = out.with_name(f"{out.stem}_{key}_spread{out.suffix}")
+    fig.savefig(spread_out, dpi=140, facecolor=SURFACE)
+    plt.close(fig)
+    print(f"wrote {spread_out}")
 
 print("ratio of own-state to held-out error, geometric mean over budgets:")
 print(f"{'noise':>5} | " + " ".join(f"{'w' + format(w, 'g'):>13}" for w in widths))
