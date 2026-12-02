@@ -1,0 +1,108 @@
+"""Figure 3 for several collection-noise levels in one grid: imitation error against labels.
+
+Rows are noise levels, columns are track widths. Each panel shows, per method,
+two measures of disagreement with the expert (mean squared difference between
+the policy's clipped steering and the expert's label), as geometric means
+over seeds:
+
+* on held-out training states (validation error of the chosen checkpoint):
+  for behavior cloning these are expert states, the epsilon of the bounds;
+  for DAgger they are its aggregated expert and learner states,
+* on the policy's own states while driving noise-free on test tracks, averaged
+  over every step driven.
+
+The bounds limit the second by up to about T times the first for behavior
+cloning and keep them close for DAgger, so the vertical gap between a
+method's two lines is the measured covariate shift.
+
+Usage: uv run python scripts/fig3_grid.py OUT.png NOISE=SWEEP_DIR [NOISE=SWEEP_DIR ...]
+"""
+
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker
+import numpy as np
+
+out = Path(sys.argv[1])
+sweeps = [(float(a.split("=", 1)[0]), Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
+
+data = {}  # noise -> (method, width, budget) -> {"learner": [...], "val": [...]}
+for noise, root in sweeps:
+    runs = defaultdict(lambda: {"learner": [], "val": []})
+    for report in root.glob("*/report.json"):
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
+        r = json.loads(report.read_text())
+        runs[(m[1], float(m[2]), int(m[3]))]["learner"].append(r["eval"]["learner_state_mse"])
+        runs[(m[1], float(m[2]), int(m[3]))]["val"].append(r["train"]["val_mse"])
+    data[noise] = runs
+
+noises = [n for n, _ in sweeps]
+widths = sorted({k[1] for runs in data.values() for k in runs}, reverse=True)
+
+
+def gmean(xs):
+    xs = np.asarray(xs, dtype=float)
+    xs = xs[xs > 0]
+    return float(np.exp(np.log(xs).mean())) if len(xs) else np.nan
+
+
+SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
+COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
+NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
+plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
+                     "xtick.color": MUTED, "ytick.color": MUTED})
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+major = {m * 10**k for m in (1, 3) for k in range(2, 7)}
+for r, noise in enumerate(noises):
+    runs = data[noise]
+    for c, w in enumerate(widths):
+        ax = axes[r, c]
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        bs = sorted({k[2] for k in runs if k[1] == w and runs[("bc", w, k[2])]["learner"]
+                     and runs[("dagger", w, k[2])]["learner"]})
+        for method in ("bc", "dagger"):
+            ax.plot(bs, [gmean(runs[(method, w, n)]["learner"]) for n in bs], color=COLOR[method], lw=1.8,
+                    marker="o", ms=3.5, mec=SURFACE, mew=0.8, label=f"{NAME[method]}: own driving states")
+            ax.plot(bs, [gmean(runs[(method, w, n)]["val"]) for n in bs], color=COLOR[method], lw=1.2,
+                    ls=(0, (2, 2)), marker="s", ms=2.5, label=f"{NAME[method]}: held-out training states")
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
+        ax.minorticks_off()
+        if r == 0:
+            ax.set_title(f"width {w:g} m", fontsize=10)
+        if c == 0:
+            ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
+        if r == len(noises) - 1:
+            ax.set_xlabel("expert labels")
+handles, labels = axes[0, 0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=8, frameon=False)
+fig.suptitle("Figure 3 across collection noise: disagreement with the expert, geometric mean over seeds "
+             "(25 BC, 5 DAgger).\nEvaluation is noise-free. BC's held-out states are expert states; "
+             "DAgger's mix expert and learner states.", fontsize=10)
+fig.tight_layout(rect=(0, 0.03, 1, 0.965))
+fig.savefig(out, dpi=140, facecolor=SURFACE)
+
+print("ratio of own-state to held-out error, geometric mean over budgets:")
+print(f"{'noise':>5} | " + " ".join(f"{'w' + format(w, 'g'):>13}" for w in widths))
+for noise in noises:
+    runs = data[noise]
+    cells = []
+    for w in widths:
+        bs = sorted({k[2] for k in runs if k[1] == w})
+        ratio = {m: gmean([gmean(runs[(m, w, n)]["learner"]) / gmean(runs[(m, w, n)]["val"]) for n in bs])
+                 for m in ("bc", "dagger")}
+        cells.append(f"{ratio['bc']:5.1f} / {ratio['dagger']:5.1f}")
+    print(f"{noise:>5g} | " + " ".join(f"{c:>13}" for c in cells) + "   (BC / DAgger)")
+print(f"wrote {out}")
