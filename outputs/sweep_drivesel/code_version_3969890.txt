@@ -1,0 +1,558 @@
+6375a3750b2f9c8a1f8fa9ab9aff49f9a957d15a
+ M scripts/analyze_sweep.py
+ M scripts/sweep_bc_dagger.sbatch
+ M src/racing_dagger/dagger.py
+ M src/racing_dagger/evaluate.py
+ M src/racing_dagger/rollout.py
+ M src/racing_dagger/train.py
+ M tests/test_evaluate.py
+ M tests/test_train.py
+?? scripts/plan_sweep.sh
+diff --git a/scripts/analyze_sweep.py b/scripts/analyze_sweep.py
+index d50cc98..db074ce 100644
+--- a/scripts/analyze_sweep.py
++++ b/scripts/analyze_sweep.py
+@@ -167,7 +167,7 @@ plt.close(fig)
+ fig, ax = plt.subplots(figsize=(7, 4.6), facecolor=SURFACE)
+ style(ax)
+ ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
+-ax.text(LEVELS[0] * 100, 1.04, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="bottom")
++ax.text(LEVELS[-1] * 100, 0.96, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="top", ha="right")
+ for w in WIDTHS:
+     s = summary[w]
+     x = 100 * np.array(s["levels"])
+@@ -186,7 +186,7 @@ for w in WIDTHS:
+ ax.set_yscale("log")
+ ax.set_xlabel("performance level: crash-free laps (%)")
+ ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
+-ax.legend(fontsize=8, frameon=False, loc="upper left")
++ax.legend(fontsize=8, frameon=False, loc="center left")
+ ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
+              "Bands: 10th-90th percentile over seed bootstraps.", fontsize=10)
+ fig.tight_layout()
+diff --git a/scripts/sweep_bc_dagger.sbatch b/scripts/sweep_bc_dagger.sbatch
+index f40874f..ff77d6e 100644
+--- a/scripts/sweep_bc_dagger.sbatch
++++ b/scripts/sweep_bc_dagger.sbatch
+@@ -1,22 +1,24 @@
+ #!/bin/bash
+ # BC vs. DAgger exchange-rate sweep, spread over a Slurm job array.
+ #
+-# Grid: method {bc, dagger} x track width {8, 3, 2} m x label budget
+-# {3k, 10k, 30k, 100k} x seed {0..4} = 120 runs, with 6 m turns and zero
+-# steering noise. Every run is a single-threaded process on its own core.
+-# The command list is built the same way in every array task, and task k
+-# runs commands k, k + N, k + 2N, ... where N is the array size, all at once
+-# on its own cores. DAgger and BC commands are listed so each task gets an
+-# equal share of both, and tasks finish at about the same time.
++# Runs the lines of a plan file written by scripts/plan_sweep.sh, each
++# "method width labels seed". Every run is a single-threaded process on its
++# own core. Array task k runs lines k, k + N, k + 2N, ... where N is the array
++# size, all at once on its own cores, so the plan should have at most
++# N x cpus-per-task lines for everything to run in one wave. Wall time is set
++# by the slowest single run: a DAgger run trains 10 networks one after
++# another. A run whose report.json exists is skipped, so resubmitting the same
++# plan resumes an interrupted sweep.
+ #
+-# Wall time is set by the slowest single run, not by core count: a DAgger run
+-# trains 10 networks one after another. A run whose report.json already exists
+-# is skipped, so resubmitting resumes an interrupted sweep.
++# Width 8 m reads data/tracks; any other width w reads data/tracks_w<w>.
+ #
+-# Prerequisite: `uv sync --frozen` has been run in the repository. Submit from
+-# the repository root with 20 tasks of 6 cores (120 cores for 120 runs):
+-#   sbatch --array=0-19 --cpus-per-task=6 scripts/sweep_bc_dagger.sbatch
+-# Override the output directory with OUT=... sbatch ...
++# Prerequisite: `uv sync --frozen` has been run in the repository. From the
++# repository root:
++#   WIDTHS="8 3 2.5 2" BUDGETS="1000 2000 3000 10000 30000 100000" \
++#     scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
++#   n=$(wc -l < outputs/sweep_bc_dagger/plan.txt)
++#   sbatch --array=0-19 --cpus-per-task=$(( (n + 19) / 20 )) scripts/sweep_bc_dagger.sbatch
++# Override the output directory with OUT=..., the plan with PLAN=...
+ 
+ #SBATCH --job-name=bc-dagger-sweep
+ #SBATCH --partition=cpu_batch
+@@ -30,6 +32,7 @@
+ set -euo pipefail
+ cd "${SLURM_SUBMIT_DIR:-.}"
+ OUT=${OUT:-outputs/sweep_bc_dagger}
++PLAN=${PLAN:-$OUT/plan.txt}
+ TASK=${SLURM_ARRAY_TASK_ID:-0}
+ NTASKS=${SLURM_ARRAY_TASK_COUNT:-1}
+ JOBS=${SLURM_CPUS_PER_TASK:-6}
+@@ -37,29 +40,20 @@ PY=.venv/bin/python
+ export CUDA_VISIBLE_DEVICES=""   # CPU-only runs; keeps PyTorch from probing the node's GPUs
+ mkdir -p "$OUT"
+ if [[ $TASK == 0 ]]; then
+-  { git rev-parse HEAD; git status --short; git diff; } > "$OUT/code_version.txt" 2>&1 || true
++  { git rev-parse HEAD; git status --short; git diff; } > "$OUT/code_version_${SLURM_ARRAY_JOB_ID:-local}.txt" 2>&1 || true
+ fi
+ 
+-declare -A TRACKS=([8]=data/tracks [3]=data/tracks_w3 [2]=data/tracks_w2)
+-all=()
+-for method in dagger bc; do
+-  for labels in 100000 30000 10000 3000; do
+-    for width in 8 3 2; do
+-      for seed in 0 1 2 3 4; do
+-        all+=("$method $width $labels $seed")
+-      done
+-    done
+-  done
+-done
+-
++mapfile -t plan < "$PLAN"
+ commands=()
+-for ((i = TASK; i < ${#all[@]}; i += NTASKS)); do
+-  read -r method width labels seed <<< "${all[$i]}"
++for ((i = TASK; i < ${#plan[@]}; i += NTASKS)); do
++  read -r method width labels seed <<< "${plan[$i]}"
+   run="$OUT/${method}_w${width}_N${labels}_seed${seed}"
+   [[ -f "$run/report.json" ]] && continue
++  tracks=data/tracks_w$width
++  [[ $width == 8 ]] && tracks=data/tracks
+   module=$([[ $method == bc ]] && echo train || echo dagger)
+   commands+=("OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 $PY -m racing_dagger.$module \
+---tracks-dir ${TRACKS[$width]} --labels $labels --seed $seed --out $run > $run.log 2>&1 \
++--tracks-dir $tracks --labels $labels --seed $seed --out $run > $run.log 2>&1 \
+ && echo \"\$(date +%T) done $run\" || echo \"\$(date +%T) FAILED $run\"")
+ done
+ 
+diff --git a/src/racing_dagger/dagger.py b/src/racing_dagger/dagger.py
+index 4ba4eae..108581d 100644
+--- a/src/racing_dagger/dagger.py
++++ b/src/racing_dagger/dagger.py
+@@ -33,15 +33,16 @@ import math
+ import time
+ from dataclasses import dataclass
+ from pathlib import Path
++from typing import Callable
+ 
+ import numpy as np
+ import torch
+ 
+ from racing_dagger.car import CarConfig
+-from racing_dagger.evaluate import evaluate
++from racing_dagger.evaluate import DrivingSelector, evaluate
+ from racing_dagger.policy import MLPPolicy, PolicyConfig
+ from racing_dagger.rollout import Collection, Dataset, RacingEnv, StartConfig, collect
+-from racing_dagger.train import TrainConfig, TrainResult, train
++from racing_dagger.train import TrainConfig, TrainResult, selection_split, train
+ 
+ 
+ def split_evenly(total: int, parts: int) -> list[int]:
+@@ -90,8 +91,14 @@ def dagger(
+     starts: StartConfig = StartConfig(),
+     generator: torch.Generator | None = None,
+     device: torch.device | str | None = None,
++    track_ids: torch.Tensor | None = None,
++    selector: Callable[[MLPPolicy], float] | None = None,
+ ) -> DaggerResult:
+-    """Run DAgger with ``n_labels`` expert labels split evenly over ``rounds`` rounds."""
++    """Run DAgger with ``n_labels`` expert labels split evenly over ``rounds`` rounds.
++
++    Rollouts start on ``track_ids`` if given. ``selector``, if given, is passed
++    to every round's training to choose its checkpoint by driving.
++    """
+     parts: list[Dataset] = []
+     records: list[dict] = []
+     policy: MLPPolicy | None = None
+@@ -103,11 +110,11 @@ def dagger(
+         part = collect(
+             env, n, horizon,
+             policy=policy, beta=None if policy is None else 0.0,
+-            starts=starts, generator=generator,
++            starts=starts, generator=generator, track_ids=track_ids,
+         )
+         seconds = time.perf_counter() - start
+         parts.append(part.data)
+-        result = train(Dataset.concat(parts), policy_config, train_config, device)
++        result = train(Dataset.concat(parts), policy_config, train_config, device, selector)
+         policy = result.policy
+         records.append(_round_record(i, part, result, seconds))
+         env_steps += part.env_steps
+@@ -137,6 +144,10 @@ def main(argv: list[str] | None = None) -> None:
+     parser.add_argument("--width", type=int, default=64)
+     parser.add_argument("--depth", type=int, default=2)
+     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
++    parser.add_argument(
++        "--select-tracks", type=int, default=100,
++        help="hold out this many training tracks to choose checkpoints by driving; 0 chooses by validation error",
++    )
+     parser.add_argument("--seed", type=int, default=0)
+     parser.add_argument("--eval-cars", type=int, default=500)
+     parser.add_argument("--eval-laps", type=float, default=1.0)
+@@ -148,11 +159,12 @@ def main(argv: list[str] | None = None) -> None:
+     train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
+     test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
+     gen = torch.Generator().manual_seed(args.seed)
++    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
+ 
+     run = dagger(
+         train_env, args.labels, args.rounds, args.horizon,
+         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
+-        generator=gen, device=args.device,
++        generator=gen, device=args.device, track_ids=track_ids, selector=selector,
+     )
+     eval_summary, per_car = evaluate(test_env, run.policy, args.eval_cars, args.eval_laps, gen)
+     report = {
+diff --git a/src/racing_dagger/evaluate.py b/src/racing_dagger/evaluate.py
+index f368627..83943bf 100644
+--- a/src/racing_dagger/evaluate.py
++++ b/src/racing_dagger/evaluate.py
+@@ -96,3 +96,41 @@ def evaluate(
+         "steps": result.steps.cpu().numpy(),
+     }
+     return summary, per_car
++
++
++class DrivingSelector:
++    """Scores a policy by how far it drives, for choosing among training checkpoints.
++
++    ``n_cars`` cars start from fixed random points on ``track_ids`` (held-out
++    training tracks, never used to collect data) and drive for at most
++    ``steps`` steps. The score is the mean distance driven along the
++    centerline before crashing or running out of steps, in meters. The same
++    starts and random numbers are used for every call, so checkpoints are
++    compared on identical drives. Scoring costs simulator steps but no expert
++    labels.
++    """
++
++    def __init__(
++        self,
++        env: RacingEnv,
++        track_ids: torch.Tensor,
++        n_cars: int = 64,
++        steps: int = 400,
++        seed: int = 0,
++    ):
++        self.env = env
++        self.steps = steps
++        self.seed = seed
++        self.starts = sample_starts(env, n_cars, generator=torch.Generator().manual_seed(seed), track_ids=track_ids)
++
++    @property
++    def max_score(self) -> float:
++        return self.steps * self.env.car_config.step_length
++
++    def __call__(self, policy: Policy) -> float:
++        track_id, s, lateral, heading = self.starts
++        result = rollout(
++            self.env, policy, track_id, s, lateral, heading,
++            max_steps=self.steps, generator=torch.Generator().manual_seed(self.seed + 1),
++        )
++        return result.progress.mean().item()
+diff --git a/src/racing_dagger/rollout.py b/src/racing_dagger/rollout.py
+index eed5277..eda74e9 100644
+--- a/src/racing_dagger/rollout.py
++++ b/src/racing_dagger/rollout.py
+@@ -439,10 +439,12 @@ def collect(
+     starts: StartConfig = StartConfig(),
+     batch_size: int = 1024,
+     generator: torch.Generator | None = None,
++    track_ids: torch.Tensor | None = None,
+ ) -> Collection:
+     """Exactly ``n_labels`` expert labels from rollouts of at most ``horizon`` steps.
+ 
+-    Each rollout starts at a pose drawn by ``sample_starts``. Batches of
++    Each rollout starts at a pose drawn by ``sample_starts``, on one of
++    ``track_ids`` if given, else on any track. Batches of
+     rollouts run until enough labels exist, and the last rollout's labels
+     are cut off at ``n_labels``. A learner that crashes produces fewer
+     labels per rollout, so it takes more rollouts.
+@@ -454,7 +456,7 @@ def collect(
+     sq_error = 0.0
+     while have < n_labels:
+         n = min(batch_size, math.ceil((n_labels - have) / horizon))
+-        track_id, s, lateral, heading = sample_starts(env, n, starts, generator)
++        track_id, s, lateral, heading = sample_starts(env, n, starts, generator, track_ids)
+         result = rollout(
+             env, policy, track_id, s, lateral, heading,
+             max_steps=horizon, beta=beta, generator=generator, record_labels=True,
+diff --git a/src/racing_dagger/train.py b/src/racing_dagger/train.py
+index 0d651da..65b56c1 100644
+--- a/src/racing_dagger/train.py
++++ b/src/racing_dagger/train.py
+@@ -18,7 +18,8 @@ from how each was tuned. The recipe:
+   the network whenever it is the lowest so far,
+ * stop once validation error has not improved for ``patience`` evaluations,
+   but never before ``min_steps``,
+-* return the copy with the lowest validation error.
++* return the copy with the lowest validation error, or, when a driving
++  selector is given, the checkpoint that drives best (see below).
+ 
+ The stopping rule was chosen from full-length runs at 3k and 10k labels on
+ tracks 4, 3 and 2 m wide. Validation error keeps improving slowly as the
+@@ -35,6 +36,17 @@ expert visits.
+ 
+ The budget is in gradient steps, not epochs, so small datasets are not
+ trained for fewer steps than large ones.
++
++Choosing a checkpoint by driving. Validation error measures imitation on the
++states in the data, which for behavior cloning are only the expert's states.
++At 2 m wide, long training on large budgets kept lowering it while the
++policy's error on its own states and its crash rate rose sharply, so the
++lowest-validation checkpoint can be one that drives worst. With
++``selector``, a callable scoring a policy by how far it drives (see
++``evaluate.DrivingSelector``), training scores the network every
++``select_every`` steps (at the first evaluation past each multiple), at the last step, and at the lowest-validation
++checkpoint, and returns the highest-scoring one, breaking ties by lower
++validation error. Stopping is unchanged.
+ """
+ 
+ from __future__ import annotations
+@@ -45,12 +57,13 @@ import math
+ import time
+ from dataclasses import asdict, dataclass, field
+ from pathlib import Path
++from typing import Callable
+ 
+ import numpy as np
+ import torch
+ 
+ from racing_dagger.car import CarConfig
+-from racing_dagger.evaluate import evaluate
++from racing_dagger.evaluate import DrivingSelector, evaluate
+ from racing_dagger.policy import MLPPolicy, PolicyConfig
+ from racing_dagger.rollout import Dataset, RacingEnv, StartConfig, collect, ray_balance_policy
+ 
+@@ -64,14 +77,15 @@ class TrainConfig:
+     min_steps: int = 20_000
+     eval_every: int = 250
+     patience: int = 40
++    select_every: int = 10_000
+     val_fraction: float = 0.1
+     seed: int = 0
+ 
+     def __post_init__(self) -> None:
+         if not 0 < self.val_fraction < 1:
+             raise ValueError("val_fraction must be in (0, 1)")
+-        if min(self.batch_size, self.max_steps, self.eval_every, self.patience) < 1:
+-            raise ValueError("batch_size, max_steps, eval_every and patience must be positive")
++        if min(self.batch_size, self.max_steps, self.eval_every, self.patience, self.select_every) < 1:
++            raise ValueError("batch_size, max_steps, eval_every, patience and select_every must be positive")
+         if not 0 <= self.min_steps <= self.max_steps:
+             raise ValueError("min_steps must be in [0, max_steps]")
+ 
+@@ -82,9 +96,12 @@ class TrainResult:
+ 
+     ``train_mse`` and ``val_mse`` are the clipped errors of the returned
+     network, the one from ``best_step``. ``steps`` is how many gradient
+-    steps ran before stopping. ``history`` has one entry per
+-    evaluation, with the mean training loss since the previous evaluation
+-    and the learning rate at that step.
++    steps ran before stopping. ``selection`` is ``"validation"`` or
++    ``"driving"``; with driving, ``drive_score`` is the returned network's
++    score and ``val_best_step`` the lowest-validation checkpoint, which may
++    differ from ``best_step``. ``history`` has one entry per evaluation, with
++    the mean training loss since the previous evaluation, the learning rate,
++    and the driving score where one was taken.
+     """
+ 
+     policy: MLPPolicy
+@@ -98,6 +115,9 @@ class TrainResult:
+     n_train_episodes: int
+     n_val_episodes: int
+     history: list[dict] = field(repr=False)
++    selection: str = "validation"
++    drive_score: float = math.nan
++    val_best_step: int = 0
+ 
+     def summary(self) -> dict:
+         out = {k: v for k, v in asdict(self).items() if k not in ("policy", "history")}
+@@ -133,6 +153,7 @@ def train(
+     policy_config: PolicyConfig = PolicyConfig(),
+     config: TrainConfig = TrainConfig(),
+     device: torch.device | str | None = None,
++    selector: Callable[[MLPPolicy], float] | None = None,
+ ) -> TrainResult:
+     """Fit a fresh policy to ``data`` with the fixed recipe."""
+     start = time.perf_counter()
+@@ -156,6 +177,30 @@ def train(
+     def snapshot() -> dict[str, torch.Tensor]:
+         return {k: v.detach().clone() for k, v in policy.state_dict().items()}
+ 
++    # Driving selection: the best (score, -val) checkpoint seen, and steps already scored.
++    chosen: tuple[float, float, int, dict[str, torch.Tensor]] | None = None
++    scored: set[int] = set()
++    next_select = config.select_every
++
++    def consider(at: int, val: float, state: dict[str, torch.Tensor] | None = None) -> None:
++        nonlocal chosen
++        if at in scored:
++            return
++        scored.add(at)
++        if state is not None:
++            current = snapshot()
++            policy.load_state_dict(state)
++        policy.eval()
++        score = selector(policy)
++        candidate = (score, -val, at, snapshot())
++        if state is not None:
++            policy.load_state_dict(current)
++        policy.train()
++        # Every scored step is an evaluation step, so it already has a history entry.
++        next(h for h in reversed(history) if h["step"] == at)["drive_score"] = score
++        if chosen is None or candidate[:2] > chosen[:2]:
++            chosen = candidate
++
+     best_val, best_step, best_state = clipped_mse(policy, val_set), 0, snapshot()
+     history = [{"step": 0, "train_loss": math.nan, "val_mse": best_val, "lr": config.lr}]
+     running = torch.zeros((), device=device)
+@@ -191,6 +236,9 @@ def train(
+             )
+             running.zero_()
+             since_eval = 0
++            if selector is not None and step >= next_select:
++                consider(step, val)
++                next_select += config.select_every
+             if val < best_val:
+                 best_val, best_step, best_state = val, step, snapshot()
+                 bad_evals = 0
+@@ -199,6 +247,14 @@ def train(
+                 if bad_evals >= config.patience and step >= config.min_steps:
+                     break
+ 
++    selection, drive_score, val_best_step = "validation", math.nan, best_step
++    if selector is not None:
++        last_val = next(h["val_mse"] for h in reversed(history) if h["step"] == step and "val_mse" in h)
++        consider(step, last_val)
++        consider(best_step, best_val, best_state)
++        drive_score, neg_val, best_step, best_state = chosen
++        best_val, selection = -neg_val, "driving"
++
+     policy.load_state_dict(best_state)
+     policy.eval()
+     return TrainResult(
+@@ -213,9 +269,30 @@ def train(
+         n_train_episodes=train_set.n_episodes,
+         n_val_episodes=val_set.n_episodes,
+         history=history,
++        selection=selection,
++        drive_score=drive_score,
++        val_best_step=val_best_step,
+     )
+ 
+ 
++def selection_split(
++    env: RacingEnv, n_select: int, seed: int
++) -> tuple[torch.Tensor | None, DrivingSelector | None]:
++    """Hold out the last ``n_select`` training tracks for choosing checkpoints by driving.
++
++    Returns the tracks data collection may use and a selector scoring
++    policies on the held-out ones. With ``n_select = 0``, every track is
++    usable and checkpoints are chosen by validation error.
++    """
++    if n_select <= 0:
++        return None, None
++    k = env.tracks.n_tracks
++    if n_select >= k:
++        raise ValueError(f"cannot hold out {n_select} of {k} training tracks")
++    held_out = torch.arange(k - n_select, k, device=env.device)
++    return torch.arange(k - n_select, device=env.device), DrivingSelector(env, held_out, seed=seed)
++
++
+ def main(argv: list[str] | None = None) -> None:
+     """Behavior-clone the expert from N labels, then drive the result on test tracks."""
+     import matplotlib
+@@ -233,6 +310,10 @@ def main(argv: list[str] | None = None) -> None:
+     parser.add_argument("--width", type=int, default=64)
+     parser.add_argument("--depth", type=int, default=2)
+     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
++    parser.add_argument(
++        "--select-tracks", type=int, default=100,
++        help="hold out this many training tracks to choose checkpoints by driving; 0 chooses by validation error",
++    )
+     parser.add_argument("--seed", type=int, default=0)
+     parser.add_argument("--eval-cars", type=int, default=500)
+     parser.add_argument("--eval-laps", type=float, default=1.0)
+@@ -244,15 +325,16 @@ def main(argv: list[str] | None = None) -> None:
+     train_env = RacingEnv.from_split(args.tracks_dir / "train.npz", car=car)
+     test_env = RacingEnv.from_split(args.tracks_dir / "test.npz", car=car)
+     gen = torch.Generator().manual_seed(args.seed)
++    track_ids, selector = selection_split(train_env, args.select_tracks, args.seed)
+ 
+     t0 = time.perf_counter()
+     expert = collect(
+         train_env, args.labels, args.horizon,
+-        starts=StartConfig(args.start_lateral, args.start_heading), generator=gen,
++        starts=StartConfig(args.start_lateral, args.start_heading), generator=gen, track_ids=track_ids,
+     )
+     collect_seconds = time.perf_counter() - t0
+     train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed)
+-    result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device)
++    result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device, selector)
+ 
+     # The hand-written ray policy on the same validation states, as a reference point.
+     _, val_set = split_by_episode(expert.data, train_config.val_fraction, torch.Generator().manual_seed(args.seed))
+diff --git a/tests/test_evaluate.py b/tests/test_evaluate.py
+index c1dddf0..fa5fe31 100644
+--- a/tests/test_evaluate.py
++++ b/tests/test_evaluate.py
+@@ -71,3 +71,25 @@ def test_crash_turn_radius_looks_back_over_the_window(env):
+     assert radius[1].item() == pytest.approx(tight)
+     expected = 1 / curvature[[(apex + after[2] - j) % n for j in range(int(10 / t.ds[k]) + 1)]].max().item()
+     assert radius[2].item() == pytest.approx(expected)
++
++
++def test_driving_selector_is_deterministic_and_bounded(env):
++    from racing_dagger.evaluate import DrivingSelector
++
++    selector = DrivingSelector(env, torch.tensor([4, 5]), n_cars=16, steps=100)
++    assert set(selector.starts[0].tolist()) <= {4, 5}
++    # Driving straight ahead covers some distance; full lock crashes almost at once.
++    full = selector(lambda obs: torch.zeros(obs.shape[0], dtype=obs.dtype))
++    again = selector(lambda obs: torch.zeros(obs.shape[0], dtype=obs.dtype))
++    assert full == again
++    crash = selector(full_left)
++    assert 0 <= crash < full <= selector.max_score + 1e-6
++
++
++def test_selection_split_holds_out_the_last_tracks(env):
++    from racing_dagger.train import selection_split
++
++    usable, selector = selection_split(env, 2, seed=0)
++    assert usable.tolist() == [0, 1, 2, 3]
++    assert set(selector.starts[0].tolist()) <= {4, 5}
++    assert selection_split(env, 0, seed=0) == (None, None)
+diff --git a/tests/test_train.py b/tests/test_train.py
+index bf0f9be..c8b03fa 100644
+--- a/tests/test_train.py
++++ b/tests/test_train.py
+@@ -113,3 +113,36 @@ def test_learning_rate_follows_a_cosine_to_zero_at_max_steps():
+     assert lrs[0] == 1e-3 and lrs[-1] < 1e-9
+     assert all(a >= b for a, b in zip(lrs, lrs[1:]))
+     assert lrs[len(lrs) // 2] == pytest.approx(0.5e-3, rel=0.02)
++
++
++def test_driving_selector_picks_the_highest_scoring_checkpoint():
++    data = synthetic()
++    calls = []
++
++    def selector(policy):
++        calls.append(None)
++        return 5.0 if len(calls) == 2 else 1.0
++
++    config = TrainConfig(max_steps=3000, min_steps=3000, eval_every=500, select_every=1000)
++    result = train(data, PolicyConfig(width=16), config, selector=selector)
++    scored = {h["step"]: h["drive_score"] for h in result.history if "drive_score" in h}
++    assert sorted(scored)[:3] == [1000, 2000, 3000]
++    assert result.selection == "driving" and result.best_step == 2000 and result.drive_score == 5.0
++    assert result.val_mse == next(h["val_mse"] for h in result.history if h["step"] == 2000)
++
++
++def test_driving_ties_go_to_lower_validation_error():
++    data = synthetic()
++    config = TrainConfig(max_steps=3000, min_steps=3000, eval_every=500, select_every=1000)
++    result = train(data, PolicyConfig(width=16), config, selector=lambda policy: 7.0)
++    scored = [h for h in result.history if "drive_score" in h]
++    assert result.val_mse == min(h["val_mse"] for h in scored)
++    # The lowest-validation checkpoint is always among those scored.
++    assert result.val_best_step in {h["step"] for h in scored}
++
++
++def test_without_a_selector_nothing_changes():
++    data = synthetic()
++    result = train(data, PolicyConfig(width=16), TrainConfig(max_steps=1000, min_steps=1000, eval_every=250))
++    assert result.selection == "validation" and math.isnan(result.drive_score)
++    assert result.best_step == result.val_best_step
