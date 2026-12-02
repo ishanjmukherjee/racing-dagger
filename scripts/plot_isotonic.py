@@ -1,8 +1,8 @@
 """Seed scatter with the isotonic fit the exchange rate is computed from.
 
 For each track width and method: every seed's crash-free rate at each budget
-(dots), the mean over seeds (small crosses), and the isotonic fit of those
-means (line with markers). The fit is drawn as straight segments on the log
+(dots), the mean over seeds (crosses joined by a thin dashed line), and the
+isotonic fit of those means (thick line with markers). The fit is drawn as straight segments on the log
 budget axis, which is exactly the curve ``analyze_sweep.py`` reads labels
 needed from: it interpolates linearly in log(labels) between fitted budgets.
 
@@ -76,7 +76,8 @@ for ax, w in zip(axes, widths):
             v = runs[(method, w, n)]
             ax.scatter([n * SHIFT[method]] * len(v), v, s=14, color=c, alpha=0.35, lw=0, zorder=2)
             means.append(np.mean(v))
-        ax.scatter(np.array(bs) * SHIFT[method], means, marker="x", s=28, color=c, lw=1.4, zorder=3)
+        ax.plot(np.array(bs) * SHIFT[method], means, color=c, lw=1, ls=(0, (3, 2)), marker="x", ms=6, mew=1.4,
+                zorder=3, label=f"{NAME[method]}: mean over seeds")
         fit = isotonic(means)
         ax.plot(bs, fit, color=c, lw=2, marker="o", ms=5, mec=SURFACE, mew=1, zorder=4,
                 label=f"{NAME[method]}: isotonic fit")
@@ -89,9 +90,8 @@ for ax, w in zip(axes, widths):
 for ax in axes[::ncols]:
     ax.set_ylabel("crash-free laps on test tracks (%)")
 handles, labels = axes[0].get_legend_handles_labels()
-handles += [plt.Line2D([], [], ls="", marker="o", ms=4, color=MUTED, alpha=0.5),
-            plt.Line2D([], [], ls="", marker="x", ms=6, color=MUTED, mew=1.4)]
-labels += ["one seed", "mean over seeds"]
+handles += [plt.Line2D([], [], ls="", marker="o", ms=4, color=MUTED, alpha=0.5)]
+labels += ["one seed"]
 axes[0].legend(handles, labels, fontsize=8, frameon=False, loc="lower right")
 fig.suptitle("Isotonic fit of mean crash-free rate, drawn straight on the log budget axis as the analysis "
              "interpolates it" + tag, fontsize=10)
