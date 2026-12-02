@@ -52,7 +52,7 @@ import torch
 
 from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
-from racing_dagger.rollout import Collection, Dataset, RacingEnv, StartConfig, collect
+from racing_dagger.rollout import Collection, Dataset, ObsConfig, RacingEnv, StartConfig, collect
 from racing_dagger.train import TrainConfig, TrainResult, make_envs, selection_split, train
 
 
@@ -189,6 +189,11 @@ def main(argv: list[str] | None = None) -> None:
         "--eval-noise", type=float, default=0.0,
         help="steering noise std for evaluation and for choosing checkpoints by driving",
     )
+    parser.add_argument("--start-lateral", type=float, default=0.0)
+    parser.add_argument("--start-heading", type=float, default=0.0)
+    parser.add_argument(
+        "--no-steer-obs", action="store_true", help="leave the current wheel angle out of the learner's observation"
+    )
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
@@ -203,7 +208,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("outputs/dagger"))
     args = parser.parse_args(argv)
 
-    train_env, select_env, test_env = make_envs(args.tracks_dir, args.noise, args.eval_noise)
+    train_env, select_env, test_env = make_envs(
+        args.tracks_dir, args.noise, args.eval_noise, ObsConfig(steer=not args.no_steer_obs)
+    )
     gen = torch.Generator().manual_seed(args.seed)
     track_ids, selector = selection_split(train_env, args.select_tracks, args.seed, select_env)
 
@@ -214,6 +221,7 @@ def main(argv: list[str] | None = None) -> None:
     run = dagger(
         train_env, args.labels, len(sizes), args.horizon,
         PolicyConfig(args.width, args.depth), TrainConfig(max_steps=args.max_steps, seed=args.seed),
+        starts=StartConfig(args.start_lateral, args.start_heading),
         generator=gen, device=args.device, track_ids=track_ids, selector=selector, sizes=sizes,
     )
     eval_summary, per_car = evaluate(test_env, run.policy, args.eval_cars, args.eval_laps, gen)

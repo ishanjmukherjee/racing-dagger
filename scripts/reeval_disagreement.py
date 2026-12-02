@@ -37,7 +37,7 @@ def run(run_dir: str, laps: float, name: str) -> str:
     from racing_dagger.car import CarConfig
     from racing_dagger.evaluate import evaluate
     from racing_dagger.policy import MLPPolicy
-    from racing_dagger.rollout import RacingEnv
+    from racing_dagger.rollout import ObsConfig, RacingEnv
 
     torch.set_num_threads(1)
     d = Path(run_dir)
@@ -46,10 +46,12 @@ def run(run_dir: str, laps: float, name: str) -> str:
         return f"skip {d}"
     args = json.loads((d / "report.json").read_text())["args"]
     tracks = Path(args["tracks_dir"]) / "test.npz"
-    if tracks not in _envs:
-        _envs[tracks] = RacingEnv.from_split(tracks, car=CarConfig(steer_noise=0.0))
+    obs = ObsConfig(steer=not args.get("no_steer_obs", False))
+    key = (tracks, obs)
+    if key not in _envs:
+        _envs[key] = RacingEnv.from_split(tracks, car=CarConfig(steer_noise=0.0), obs=obs)
     policy = MLPPolicy.load(d / "policy.pt")
-    summary, per_car = evaluate(_envs[tracks], policy, N_CARS, laps, torch.Generator().manual_seed(SEED))
+    summary, per_car = evaluate(_envs[key], policy, N_CARS, laps, torch.Generator().manual_seed(SEED))
     tmp = d / name.replace(".npz", ".tmp.npz")
     np.savez_compressed(tmp, **per_car, crash_free=summary["crash_free"])
     os.replace(tmp, out)

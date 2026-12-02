@@ -65,7 +65,7 @@ import torch
 from racing_dagger.car import CarConfig
 from racing_dagger.evaluate import DrivingSelector, evaluate
 from racing_dagger.policy import MLPPolicy, PolicyConfig
-from racing_dagger.rollout import Dataset, RacingEnv, StartConfig, collect, ray_balance_policy
+from racing_dagger.rollout import Dataset, ObsConfig, RacingEnv, StartConfig, collect, ray_balance_policy
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,9 @@ class TrainConfig:
     select_every: int = 10_000
     val_fraction: float = 0.1
     seed: int = 0
+    # Standard deviation of Gaussian noise added to every training observation,
+    # drawn afresh for each minibatch; labels are left as they are.
+    obs_jitter: float = 0.0
 
     def __post_init__(self) -> None:
         if not 0 < self.val_fraction < 1:
@@ -88,6 +91,8 @@ class TrainConfig:
             raise ValueError("batch_size, max_steps, eval_every, patience and select_every must be positive")
         if not 0 <= self.min_steps <= self.max_steps:
             raise ValueError("min_steps must be in [0, max_steps]")
+        if self.obs_jitter < 0:
+            raise ValueError("obs_jitter must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -214,7 +219,10 @@ def train(
         idx = order[cursor : cursor + batch].to(train_set.obs.device)
         cursor += batch
 
-        loss = (policy(train_set.obs[idx]) - train_set.label[idx]).square().mean()
+        obs = train_set.obs[idx]
+        if config.obs_jitter > 0:
+            obs = obs + config.obs_jitter * torch.randn(obs.shape, generator=generator).to(obs.device)
+        loss = (policy(obs) - train_set.label[idx]).square().mean()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         optimizer.step()
@@ -276,7 +284,7 @@ def train(
 
 
 def make_envs(
-    tracks_dir: Path, collect_noise: float, eval_noise: float = 0.0
+    tracks_dir: Path, collect_noise: float, eval_noise: float = 0.0, obs: ObsConfig = ObsConfig()
 ) -> tuple[RacingEnv, RacingEnv, RacingEnv]:
     """Environments for collecting data, choosing checkpoints, and evaluating.
 
@@ -284,13 +292,13 @@ def make_envs(
     checkpoints by driving stands in for evaluation, so it drives the same
     training tracks with ``eval_noise``, as evaluation does on the test
     tracks. When the two noise levels match, one training environment serves
-    both.
+    both. ``obs`` sets the learner's observation in all three.
     """
-    train = RacingEnv.from_split(tracks_dir / "train.npz", car=CarConfig(steer_noise=collect_noise))
+    train = RacingEnv.from_split(tracks_dir / "train.npz", car=CarConfig(steer_noise=collect_noise), obs=obs)
     select = train if collect_noise == eval_noise else RacingEnv.from_split(
-        tracks_dir / "train.npz", car=CarConfig(steer_noise=eval_noise)
+        tracks_dir / "train.npz", car=CarConfig(steer_noise=eval_noise), obs=obs
     )
-    test = RacingEnv.from_split(tracks_dir / "test.npz", car=CarConfig(steer_noise=eval_noise))
+    test = RacingEnv.from_split(tracks_dir / "test.npz", car=CarConfig(steer_noise=eval_noise), obs=obs)
     return train, select, test
 
 
@@ -332,6 +340,13 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--start-lateral", type=float, default=0.0)
     parser.add_argument("--start-heading", type=float, default=0.0)
+    parser.add_argument(
+        "--no-steer-obs", action="store_true", help="leave the current wheel angle out of the learner's observation"
+    )
+    parser.add_argument(
+        "--obs-jitter", type=float, default=0.0,
+        help="std of Gaussian noise added to training observations (labels unchanged)",
+    )
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
@@ -346,7 +361,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("outputs/bc"))
     args = parser.parse_args(argv)
 
-    train_env, select_env, test_env = make_envs(args.tracks_dir, args.noise, args.eval_noise)
+    train_env, select_env, test_env = make_envs(
+        args.tracks_dir, args.noise, args.eval_noise, ObsConfig(steer=not args.no_steer_obs)
+    )
     gen = torch.Generator().manual_seed(args.seed)
     track_ids, selector = selection_split(train_env, args.select_tracks, args.seed, select_env)
 
@@ -356,7 +373,7 @@ def main(argv: list[str] | None = None) -> None:
         starts=StartConfig(args.start_lateral, args.start_heading), generator=gen, track_ids=track_ids,
     )
     collect_seconds = time.perf_counter() - t0
-    train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed)
+    train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed, obs_jitter=args.obs_jitter)
     result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device, selector)
 
     # The hand-written ray policy on the same validation states, as a reference point.
