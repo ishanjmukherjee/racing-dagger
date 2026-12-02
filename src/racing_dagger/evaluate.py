@@ -18,7 +18,11 @@ The summary reports
   15 m.
 
 The per-car arrays keep every car's track, start, distance, outcome and crash
-turn radius, so crashes can be broken down later without re-running.
+turn radius, so crashes can be broken down later without re-running. Each
+car's ``lap_steps`` is how many steps a lap of its track takes at the car's
+speed. For a learner, ``step_sq_error_sum`` and ``step_active`` add, at each
+step of the drive, the squared disagreement with the expert over the cars
+still driving and how many there are.
 """
 
 from __future__ import annotations
@@ -94,7 +98,11 @@ def evaluate(
         "crash_turn_radius": radius.double().cpu().numpy(),
         "learner_sq_error": result.sq_error.double().cpu().numpy(),
         "steps": result.steps.cpu().numpy(),
+        "lap_steps": torch.ceil(env.tracks.length[track_id] / env.car_config.step_length).long().cpu().numpy(),
     }
+    if result.step_sq_error is not None:
+        per_car["step_sq_error_sum"] = result.step_sq_error.double().cpu().numpy()
+        per_car["step_active"] = result.step_active.cpu().numpy()
     return summary, per_car
 
 

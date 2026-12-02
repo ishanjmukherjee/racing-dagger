@@ -197,3 +197,15 @@ def test_sample_starts_stay_inside(track_set):
     only = torch.tensor([2, 4])
     picked, *_ = sample_starts(env, 200, generator=gen(), track_ids=only)
     assert set(picked.tolist()) == {2, 4}
+
+
+def test_per_step_disagreement_adds_up_to_per_car_totals(track_set):
+    env = make_env(track_set, noise=0.2)
+    policy = ray_balance_policy(env)
+    track_id, s, lateral, heading = sample_starts(env, 40, generator=gen())
+    result = rollout(env, policy, track_id, s, lateral, heading, max_steps=300, generator=gen(1))
+    torch.testing.assert_close(result.step_sq_error.sum(), result.sq_error.sum())
+    assert result.step_active.sum().item() == result.env_steps
+    assert torch.all(result.step_active.diff() <= 0), "cars only ever stop"
+    expert = rollout(env, None, track_id, s, max_steps=50)
+    assert expert.step_sq_error is None

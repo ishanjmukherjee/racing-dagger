@@ -218,6 +218,11 @@ class Rollout:
     obs_dim)``; ``label``, ``action`` and ``active`` are ``(T, B)``, where
     ``active[t]`` marks the cars that drove on step ``t``. ``pos`` is ``(T +
     1, B, 2)``, frozen after a car stops.
+
+    With a learner, ``step_sq_error`` and ``step_active`` are ``(T,)``: the
+    sum of ``(learner - expert)^2`` over the cars that drove on step ``t``,
+    and how many did. They are cheap to keep and show how disagreement
+    with the expert evolves along the drive.
     """
 
     track_id: torch.Tensor
@@ -233,6 +238,8 @@ class Rollout:
     action: torch.Tensor | None = None
     active: torch.Tensor | None = None
     pos: torch.Tensor | None = None
+    step_sq_error: torch.Tensor | None = None
+    step_active: torch.Tensor | None = None
 
     @property
     def env_steps(self) -> int:
@@ -300,6 +307,7 @@ def rollout(
     steps = torch.zeros(n, dtype=torch.long, device=device)
     sq_error = torch.zeros(n, dtype=env.dtype, device=device)
     obs_log, label_log, action_log, active_log = [], [], [], []
+    step_sq_log, step_active_log = [], []
     path = [state.car.pos] if record_path else None
 
     for t in range(max_steps):
@@ -313,7 +321,10 @@ def rollout(
         else:
             with torch.no_grad():
                 learner = policy(obs).reshape(n).to(env.dtype).clamp(-1.0, 1.0)
-            sq_error += torch.where(active, (learner - label).square(), 0.0)
+            step_sq = torch.where(active, (learner - label).square(), 0.0)
+            sq_error += step_sq
+            step_sq_log.append(step_sq.sum())
+            step_active_log.append(active.sum())
             if beta == 0.0:
                 action = learner
             elif beta == 1.0:
@@ -359,6 +370,8 @@ def rollout(
         action=stack(action_log),
         active=stack(active_log, dtype=torch.bool),
         pos=torch.stack(path) if record_path else None,
+        step_sq_error=torch.stack(step_sq_log) if step_sq_log else None,
+        step_active=torch.stack(step_active_log) if step_active_log else None,
     )
 
 
