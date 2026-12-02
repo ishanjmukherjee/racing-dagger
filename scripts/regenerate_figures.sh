@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="uv run python"
 O=outputs
-NOISES="0 0.2 0.3 0.4 0.5 0.7"
+NOISES="0 0.0005 0.002 0.005 0.01 0.025 0.2 0.3 0.4 0.5 0.7"
 sweep_dir() { [[ $1 == 0 ]] && echo $O/sweep_h200 || echo $O/sweep_h200_noise$1; }
 
 # Module demos and track grids.

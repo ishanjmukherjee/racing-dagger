@@ -1,0 +1,55 @@
+{
+  "method": "bc",
+  "args": {
+    "tracks_dir": "data/tracks_w3",
+    "labels": 17300,
+    "horizon": 200,
+    "noise": 0.005,
+    "eval_noise": 0.0,
+    "start_lateral": 0.0,
+    "start_heading": 0.0,
+    "width": 64,
+    "depth": 2,
+    "max_steps": 100000,
+    "select_tracks": 100,
+    "seed": 1,
+    "eval_cars": 500,
+    "eval_laps": 1.0,
+    "device": "cpu",
+    "out": "outputs/sweep_h200_noise0.005/bc_w3_N17300_seed1"
+  },
+  "collection": {
+    "env_steps": 17400,
+    "n_rollouts": 87,
+    "n_crashed": 0,
+    "seconds": 2.0551789589226246
+  },
+  "train": {
+    "train_mse": 3.0497579805312617e-05,
+    "val_mse": 6.275633143054114e-05,
+    "best_step": 10000,
+    "steps": 43250,
+    "seconds": 88.6876020450145,
+    "n_train": 15500,
+    "n_val": 1800,
+    "n_train_episodes": 78,
+    "n_val_episodes": 9,
+    "selection": "driving",
+    "drive_score": 200.1451873779297,
+    "val_best_step": 33250,
+    "n_params": 4929
+  },
+  "ray_balance_val_mse": 0.014221401214599609,
+  "eval": {
+    "n_cars": 500,
+    "laps": 1.0,
+    "crash_free": 1.0,
+    "crash_free_se": 0.0,
+    "distance_mean": 448.9796361694336,
+    "distance_median": 455.3350067138672,
+    "distance_p10": 328.2201202392578,
+    "distance_p90": 554.6265380859376,
+    "learner_state_mse": 4.763764445669949e-05,
+    "crash_turn_radius": null
+  }
+}

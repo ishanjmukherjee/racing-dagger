@@ -35,6 +35,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 import numpy as np
 import torch
 
@@ -42,6 +43,9 @@ from racing_dagger.car import CarConfig
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
 
 LEVELS = (0.9, 0.95)
+# Noise levels span 0.0005 to 0.7 plus 0, so noise axes are linear below
+# LINTHRESH and logarithmic above it.
+LINTHRESH = 0.0005
 # Budgets for the companion figure of crash-free rate against noise.
 SMALL_BUDGETS = (1000, 3000)
 
@@ -59,6 +63,13 @@ def expert_reach(width: float, noise: float, horizon: int, n_cars: int = 2000) -
         state = _where(active, env.step(state, env.expert_action(state), g), state)
         active &= ~state.where.off_track
     return (torch.cat(offsets) / (width / 2)).quantile(0.95).item()
+
+
+def noise_axis(ax):
+    ax.set_xscale("symlog", linthresh=LINTHRESH, linscale=0.5)
+    ax.set_xlim(-LINTHRESH / 4, None)
+    ax.set_xticks([0, 1e-3, 1e-2, 1e-1], ["0", "0.001", "0.01", "0.1"])
+    ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
 
 
 out, horizon = Path(sys.argv[1]), int(sys.argv[2])
@@ -105,7 +116,8 @@ for col, level in enumerate(LEVELS):
             ax.scatter(xs[~exact], ys[~exact], s=36, color=SURFACE, edgecolor=color[w], lw=1.6, zorder=4)
         ax.set_yscale("log")
         if xkind == "noise":
-            ax.set_xlabel("steering noise while collecting (std, fraction of full lock)")
+            noise_axis(ax)
+            ax.set_xlabel("steering noise while collecting (std, fraction of full lock; symlog)")
             ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
         else:
             ax.set_xlabel("expert data's reach: 95th pct sideways offset / half-width")
@@ -143,12 +155,13 @@ for r, budget in enumerate(SMALL_BUDGETS):
             perf[(method, w, budget)] = ys
             ax.plot(noises, ys, color=METHOD_COLOR[method], lw=2, marker="o", ms=5, mec=SURFACE, label=name)
         ax.set_ylim(-4, 106)
+        noise_axis(ax)
         if r == 0:
             ax.set_title(f"width {w:g} m", fontsize=10)
         if c == 0:
             ax.set_ylabel(f"crash-free at {budget // 1000}k labels (%)")
         if r == len(SMALL_BUDGETS) - 1:
-            ax.set_xlabel("collection noise")
+            ax.set_xlabel("collection noise (symlog)")
 axes[0, 0].legend(fontsize=8, frameon=False, loc="lower right")
 fig.suptitle(f"Mean crash-free rate at small budgets vs. collection noise ({horizon}-step rollouts; evaluation noise-free)",
              fontsize=10)
