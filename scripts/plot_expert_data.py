@@ -17,7 +17,11 @@ Writes two figures, rows for noise levels and columns for track widths:
   labeled states, with the edges marked and the share of states more than
   10 cm from the centerline printed in each panel.
 
-Usage: uv run python scripts/plot_expert_data.py OUT.png [--noise 0 0.2 0.5] [--widths 8 3 2.5 2]
+With ``--shared-axes`` every panel gets the same axes, spanning the widest
+track, and the histograms use one 2.5 cm bin width so counts compare across
+panels; ``_shared`` is added to both file names.
+
+Usage: uv run python scripts/plot_expert_data.py OUT.png [--noise 0 0.2 0.5] [--widths 8 3 2.5 2] [--shared-axes]
 """
 
 import argparse
@@ -41,6 +45,10 @@ parser.add_argument("--horizon", type=int, default=200)
 parser.add_argument("--rollouts", type=int, default=500, help="rollouts for the histogram (500 x 200 = 100k labels)")
 parser.add_argument("--drawn", type=int, default=40, help="rollouts drawn in the unrolled view")
 parser.add_argument("--select-tracks", type=int, default=100)
+parser.add_argument(
+    "--shared-axes", action="store_true",
+    help="give every panel the same axes (and the histograms one bin width); adds _shared to the file names",
+)
 args = parser.parse_args()
 
 
@@ -75,10 +83,15 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor":
                      "xtick.color": MUTED, "ytick.color": MUTED})
 nr, nc = len(args.noise), len(args.widths)
 results = {(n, w): expert_rollouts(w, n) for n in args.noise for w in args.widths}
+# With --shared-axes every panel spans the widest track and histograms share one 2.5 cm bin width.
+WIDEST = max(args.widths)
+SHARED_BINS = np.arange(-WIDEST / 2, WIDEST / 2 + 1e-9, 0.025)
+SUFFIX = "_shared" if args.shared_axes else ""
 
 
 def panels():
-    fig, axes = plt.subplots(nr, nc, figsize=(3.6 * nc, 2.7 * nr), squeeze=False, facecolor=SURFACE)
+    fig, axes = plt.subplots(nr, nc, figsize=(3.6 * nc, 2.7 * nr), squeeze=False, facecolor=SURFACE,
+                             sharex=args.shared_axes, sharey=args.shared_axes)
     for ax in axes.flat:
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
@@ -100,7 +113,7 @@ for r, noise in enumerate(args.noise):
         for edge in (-w / 2, w / 2):
             ax.axhline(edge, color=EDGE, lw=1.4)
         ax.axhline(0, color=MUTED, lw=0.8, ls=(0, (4, 3)))
-        ax.set_ylim(-w / 2 * 1.08, w / 2 * 1.08)
+        ax.set_ylim(-WIDEST / 2 * 1.08, WIDEST / 2 * 1.08) if args.shared_axes else ax.set_ylim(-w / 2 * 1.08, w / 2 * 1.08)
         ax.set_xlim(0, args.horizon * 0.5)
         if r == 0:
             ax.set_title(f"track width {w:g} m", fontsize=10)
@@ -111,7 +124,7 @@ for r, noise in enumerate(args.noise):
 fig.suptitle(f"Expert demonstration rollouts, track straightened out: first {args.drawn} rollouts per panel "
              "(black lines: track edges; crosses: crashes)", fontsize=10)
 fig.tight_layout()
-unrolled = args.out.with_name(args.out.stem + "_unrolled" + args.out.suffix)
+unrolled = args.out.with_name(args.out.stem + "_unrolled" + SUFFIX + args.out.suffix)
 fig.savefig(unrolled, dpi=140, facecolor=SURFACE)
 plt.close(fig)
 
@@ -123,14 +136,15 @@ for r, noise in enumerate(args.noise):
         ax = axes[r, c]
         lateral, _, crashed = results[(noise, w)]
         vals = lateral[~np.isnan(lateral)]
-        ax.hist(vals, bins=np.linspace(-w / 2, w / 2, 81), color=LINE, alpha=0.85)
+        bins = SHARED_BINS if args.shared_axes else np.linspace(-w / 2, w / 2, 81)
+        ax.hist(vals, bins=bins, color=LINE, alpha=0.85)
         for edge in (-w / 2, w / 2):
             ax.axvline(edge, color=EDGE, lw=1.4)
         far = np.mean(np.abs(vals) > 0.1)
         a = np.abs(vals)
         ax.text(0.03, 0.95, f"{far:.1%} of states\nmore than 10 cm off", transform=ax.transAxes,
                 va="top", fontsize=8, color=MUTED)
-        ax.set_xlim(-w / 2 * 1.05, w / 2 * 1.05)
+        ax.set_xlim(-WIDEST / 2 * 1.05, WIDEST / 2 * 1.05) if args.shared_axes else ax.set_xlim(-w / 2 * 1.05, w / 2 * 1.05)
         if r == 0:
             ax.set_title(f"track width {w:g} m", fontsize=10)
         if c == 0:
@@ -143,6 +157,6 @@ fig.suptitle(f"Sideways offset of every labeled state in {args.rollouts} expert 
              f"({args.rollouts * args.horizon // 1000}k labels if none crash), as the sweeps collect them",
              fontsize=10)
 fig.tight_layout()
-hist = args.out.with_name(args.out.stem + "_histogram" + args.out.suffix)
+hist = args.out.with_name(args.out.stem + "_histogram" + SUFFIX + args.out.suffix)
 fig.savefig(hist, dpi=140, facecolor=SURFACE)
 print(f"wrote {unrolled} and {hist}")
