@@ -1,0 +1,90 @@
+#!/bin/bash
+# Regenerate every figure in outputs/ from the code and data in the repository.
+#
+# Module demos, expert calibrations and track grids are recomputed from
+# scratch (seconds to a few minutes on a laptop). Sweep figures are redrawn
+# from the reports already in outputs/sweep_*; nothing is retrained. The
+# steering probe needs the 2 m policies of outputs/sweep_bc_dagger, and the
+# disagreement-over-time figures need disagreement.npz files from
+# scripts/reeval_disagreement.py.
+#
+# Not regenerated here: each run's curve.png, written once by train.py while
+# training.
+#
+# Usage, from the repository root: scripts/regenerate_figures.sh
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PY="uv run python"
+O=outputs
+NOISES="0 0.2 0.3 0.4 0.5 0.7"
+sweep_dir() { [[ $1 == 0 ]] && echo $O/sweep_h200 || echo $O/sweep_h200_noise$1; }
+
+# Module demos and track grids.
+$PY -m racing_dagger.car --out $O/car_demo.png
+$PY -m racing_dagger.tracking --out $O/tracking_demo.png
+$PY -m racing_dagger.sensors --out $O/sensors_demo.png
+$PY -m racing_dagger.rollout --out $O/rollout_demo.png
+$PY -m racing_dagger.viz data/tracks/train.npz --out $O/tracks_train.png
+$PY -m racing_dagger.viz data/tracks/test.npz --out $O/tracks_test.png
+
+# Expert calibration: lookahead x noise grids, and clean-driving checks per track split.
+$PY -m racing_dagger.expert --out $O/expert_calibration
+$PY -m racing_dagger.expert --tracks data/tracks_r5/test.npz --lookahead 4.5 6.0 8.0 --noise 0.0 0.3 0.6 0.8 \
+  --out $O/expert_calibration_r5
+for w in 6 4 3 2.5 2; do
+  $PY -m racing_dagger.expert --tracks data/tracks_w$w/test.npz --lookahead 4.5 6.0 --noise 0.0 0.3 0.6 \
+    --out $O/expert_calibration_w$w
+done
+for split in tracks_r5 tracks_r5_w4 tracks_r5_w3 tracks_r5_w2 tracks_w2; do
+  $PY -m racing_dagger.expert --tracks data/$split/test.npz --lookahead 6.0 --noise 0.0 --laps 2 \
+    --out $O/expert_check_$split
+done
+for w in 2.75 2.25; do
+  $PY -m racing_dagger.expert --tracks data/tracks_w$w/test.npz --lookahead 6.0 --noise 0.0 --laps 2 \
+    --out $O/expert_check_w$w
+done
+
+# Per-sweep figures: performance, exchange rate, imitation error, isotonic fit.
+$PY scripts/analyze_sweep.py $O/sweep_bc_dagger $O/sweep_bc_dagger/analysis "50-step rollouts, checkpoint by validation"
+$PY scripts/analyze_sweep.py $O/sweep_drivesel $O/sweep_drivesel/analysis "50-step rollouts"
+for n in $NOISES; do
+  d=$(sweep_dir $n)
+  $PY scripts/analyze_sweep.py $d $d/analysis "collection noise $n"
+  $PY scripts/plot_isotonic.py $d $d/analysis/isotonic_fit.png "collection noise $n"
+done
+
+# Comparisons across sweeps.
+$PY scripts/compare_recipes.py $O/sweep_bc_dagger $O/sweep_drivesel $O/sweep_drivesel/compare_recipes.png
+$PY scripts/compare_recipes.py $O/sweep_drivesel $O/sweep_h200 $O/sweep_h200/compare_rollout_length.png \
+  "50-step rollouts" "200-step rollouts"
+noise_args=(); analysis_args=()
+for n in $NOISES; do d=$(sweep_dir $n); noise_args+=("$n=$d"); analysis_args+=("$n=$d/analysis"); done
+$PY scripts/noise_summary.py $O/noise_summary.png 200 "${analysis_args[@]}"
+$PY scripts/fig3_grid.py $O/fig3_all_noise.png "${noise_args[@]}"
+$PY scripts/crash_timing.py $O/crash_timing_noise0_0.2.png "noise 0=$O/sweep_h200" "noise 0.2=$O/sweep_h200_noise0.2"
+
+# Disagreement with the expert along the drive (needs disagreement.npz).
+dt=$O/disagreement_time
+mkdir -p $dt
+two=("0=$O/sweep_h200" "0.2=$O/sweep_h200_noise0.2")
+# Plots A (disagreement at each step) and B (summed to step T) at every axis
+# scale, with and without the crash penalty; plot C (cars still driving) at
+# every axis scale.
+for xs in linear log; do
+  for ys in linear log; do
+    for plot in A B; do
+      $PY scripts/plot_disagreement_time.py $dt/${plot}_${xs}_${ys}.png "${two[@]}" --plot $plot --xscale $xs --yscale $ys
+      $PY scripts/plot_disagreement_time.py $dt/${plot}_${xs}_${ys}_crash_penalty.png "${two[@]}" --plot $plot \
+        --xscale $xs --yscale $ys --crash-penalty
+    done
+    $PY scripts/plot_disagreement_time.py $dt/C_${xs}_${ys}.png "${two[@]}" --plot C --xscale $xs --yscale $ys
+  done
+done
+
+# Investigations.
+$PY scripts/probe_steering.py $O/sweep_bc_dagger $O/investigation/steer_probe.png
+$PY scripts/plot_expert_data.py $O/investigation/expert_data.png
+$PY scripts/plot_expert_data.py $O/investigation/expert_data.png --shared-axes
+$PY scripts/plot_expert_examples.py $O/investigation/expert_examples.png
+echo "regenerated all figures"

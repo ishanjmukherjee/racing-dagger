@@ -12,8 +12,10 @@ wheels/
 # macOS
 .DS_Store
 
-# Generated figures, videos and run outputs
-outputs/
+# Granular logs and temporary files among the outputs; reports, results,
+# checkpoints and figures in outputs/ are tracked
+outputs/**/*.log
+outputs/**/*.tmp.npz
 
 # Slurm job logs
 slurm_logs/
