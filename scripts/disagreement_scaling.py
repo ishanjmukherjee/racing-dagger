@@ -28,8 +28,15 @@ their ratio. The figure shows, for one budget, measured B(T) on log-log axes
 against the theory's two shapes built from the measured epsilon: T epsilon and
 T^2 epsilon.
 
+With ``--name disagreement_4laps.npz --laps 4`` it reads four-lap
+re-evaluations instead: crashed cars are charged until the end of their
+fourth lap, and the step windows scale with the number of laps (fit up to
+500 x laps steps, plotted to 900 x laps). The shortest test lap is 504
+steps, so every car is still within its laps up to step 2000.
+
 Usage:
   uv run python scripts/disagreement_scaling.py OUT_PREFIX NOISE=SWEEP_DIR [...] [--figure-budget 10000]
+      [--name disagreement.npz] [--laps 1]
 writes OUT_PREFIX.png, OUT_PREFIX_crash_penalty.png and OUT_PREFIX.csv.
 """
 
@@ -46,21 +53,24 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-T0, T_HI, T_MAX = 20, 500, 900
+T0 = 20
 MAX_DISAGREEMENT = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
 parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
 parser.add_argument("--figure-budget", type=int, default=10000)
+parser.add_argument("--name", default="disagreement.npz")
+parser.add_argument("--laps", type=int, default=1)
 args = parser.parse_args()
+T_HI, T_MAX = 500 * args.laps, 900 * args.laps
 
 agg = defaultdict(lambda: {"err": np.zeros(T_MAX), "active": np.zeros(T_MAX), "crashed": np.zeros(T_MAX), "eps": []})
 noises = []
 for item in args.sweeps:
     noise, root = float(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
-    for npz in root.glob("*/disagreement.npz"):
+    for npz in root.glob(f"*/{args.name}"):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
         d = np.load(npz)
         g = agg[(noise, m[1], float(m[2]), int(m[3]))]
@@ -69,7 +79,7 @@ for item in args.sweeps:
         g["active"][:n] += d["step_active"][:n]
         diff = np.zeros(T_MAX + 1)
         for c, lap in zip(d["crash_step"][d["crashed"]], d["lap_steps"][d["crashed"]]):
-            lo, hi = int(c), min(int(lap), T_MAX)
+            lo, hi = int(c), min(int(lap) * args.laps, T_MAX)
             if lo < hi:
                 diff[lo] += 1
                 diff[hi] -= 1
@@ -122,6 +132,7 @@ NAME = {"bc": "BC", "dagger": "DAgger"}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED})
 u = np.arange(1, T_MAX - T0 + 1)
+laps_tag = f"{args.laps}-lap drives. " if args.laps > 1 else ""
 for penalty in (False, True):
     fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.0 * len(widths), 2.9 * len(noises)),
                              sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
@@ -154,9 +165,9 @@ for penalty in (False, True):
                 ax.set_ylabel(f"collection noise {noise:g}")
             if r == len(noises) - 1:
                 ax.set_xlabel(f"steps since step {T0}")
-    version = ("crashed cars charged the maximum disagreement (4) for the rest of their lap"
+    version = (f"crashed cars charged the maximum disagreement (4) for the rest of their {args.laps if args.laps > 1 else ''} lap{'s' if args.laps > 1 else ''}".replace("  ", " ")
                if penalty else "averaged over cars still driving; crashed cars drop out")
-    fig.suptitle(f"Disagreement added after step {T0}, log-log, {args.figure_budget // 1000}k labels; {version}.\n"
+    fig.suptitle(f"{laps_tag}Disagreement added after step {T0}, log-log, {args.figure_budget // 1000}k labels; {version}.\n"
                  f"k is the fitted slope over the shaded range, up to step {T_HI} (1 = linear, 2 = quadratic). "
                  "Dashed: T x epsilon; dotted: T^2 x epsilon, from each method's held-out error epsilon.",
                  fontsize=10)

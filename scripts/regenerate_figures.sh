@@ -86,6 +86,13 @@ done
 $PY scripts/disagreement_scaling.py $dt/scaling "${two[@]}"
 $PY scripts/crash_model.py $dt/crash_model "${two[@]}"
 $PY scripts/crash_model.py $dt/crash_model_from_step20 "${two[@]}" --start-step 20
+# The same on the four-lap re-evaluations (needs disagreement_4laps.npz).
+d4=$O/disagreement_time_4laps
+mkdir -p $d4
+four=(--name disagreement_4laps.npz --laps 4)
+$PY scripts/disagreement_scaling.py $d4/scaling "${two[@]}" "${four[@]}"
+$PY scripts/crash_model.py $d4/crash_model "${two[@]}" "${four[@]}"
+$PY scripts/crash_model.py $d4/crash_model_from_step20 "${two[@]}" "${four[@]}" --start-step 20
 # Exchange rate against horizon: policies scored by survival to step T (and,
 # with disagreement_4laps.npz files, crash-free over 1-4 laps).
 mkdir -p $O/horizon

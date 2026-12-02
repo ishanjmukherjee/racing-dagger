@@ -33,8 +33,15 @@ Cars placed mid-turn with straight wheels disagree heavily for their first
 is about placement, so S = 20 removes it from both the measured curve and
 the model.
 
+With ``--name disagreement_4laps.npz --laps 4`` it reads four-lap
+re-evaluations instead: crashed cars are charged until the end of their
+fourth lap, and the step windows scale with the number of laps (fit up to
+500 x laps steps, plotted to 900 x laps). The shortest test lap is 504
+steps, so every car is still within its laps up to step 2000.
+
 Usage:
   uv run python scripts/crash_model.py OUT_PREFIX NOISE=SWEEP_DIR [...] [--figure-budget 10000] [--start-step 20]
+      [--name disagreement.npz] [--laps 1]
 writes OUT_PREFIX.png and OUT_PREFIX.csv.
 """
 
@@ -52,14 +59,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import nnls
 
-T_HI, T_MAX, L = 500, 900, 4.0
+L = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
 parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
 parser.add_argument("--figure-budget", type=int, default=10000)
 parser.add_argument("--start-step", type=int, default=0)
+parser.add_argument("--name", default="disagreement.npz")
+parser.add_argument("--laps", type=int, default=1)
 args = parser.parse_args()
+T_HI, T_MAX = 500 * args.laps, 900 * args.laps
 S = args.start_step
 
 agg = defaultdict(lambda: {"err": np.zeros(T_MAX), "active": np.zeros(T_MAX), "crashed": np.zeros(T_MAX), "eps": []})
@@ -67,7 +77,7 @@ noises = []
 for item in args.sweeps:
     noise, root = float(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
-    for npz in root.glob("*/disagreement.npz"):
+    for npz in root.glob(f"*/{args.name}"):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
         d = np.load(npz)
         g = agg[(noise, m[1], float(m[2]), int(m[3]))]
@@ -76,7 +86,7 @@ for item in args.sweeps:
         g["active"][:n] += d["step_active"][:n]
         diff = np.zeros(T_MAX + 1)
         for c, lap in zip(d["crash_step"][d["crashed"]], d["lap_steps"][d["crashed"]]):
-            lo, hi = int(c), min(int(lap), T_MAX)
+            lo, hi = int(c), min(int(lap) * args.laps, T_MAX)
             if lo <= S:
                 continue  # crashed within the first S steps: left out
             if lo < hi:
@@ -171,7 +181,7 @@ handles, labels = axes[0, 0].get_legend_handles_labels()
 fig.legend(handles, labels, loc="lower center", ncol=6, fontsize=8, frameon=False)
 start = (f"Disagreement added after step {S}; cars that crashed in their first {S} steps left out"
          if S else "Disagreement summed to step T")
-fig.suptitle(f"{start}; crashed cars charged 4 per step; {args.figure_budget // 1000}k labels.\n"
+fig.suptitle(f"{args.laps}-lap drives. " * (args.laps > 1) + f"{start}; crashed cars charged 4 per step; {args.figure_budget // 1000}k labels.\n"
              "Dashed: the theory's accounting, driving cars at held-out error epsilon and crashed cars at 4, using the "
              f"measured crash curve. Dotted: aT + bT^2 fitted up to step {T_HI}.", fontsize=10)
 fig.tight_layout(rect=(0, 0.05, 1, 0.94))
