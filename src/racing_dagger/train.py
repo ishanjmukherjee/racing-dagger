@@ -83,6 +83,9 @@ class TrainConfig:
     # Standard deviation of Gaussian noise added to every training observation,
     # drawn afresh for each minibatch; labels are left as they are.
     obs_jitter: float = 0.0
+    # The same, added only to observation column ``steer_col`` (the wheel angle).
+    steer_jitter: float = 0.0
+    steer_col: int | None = None
 
     def __post_init__(self) -> None:
         if not 0 < self.val_fraction < 1:
@@ -91,8 +94,10 @@ class TrainConfig:
             raise ValueError("batch_size, max_steps, eval_every, patience and select_every must be positive")
         if not 0 <= self.min_steps <= self.max_steps:
             raise ValueError("min_steps must be in [0, max_steps]")
-        if self.obs_jitter < 0:
-            raise ValueError("obs_jitter must be non-negative")
+        if self.obs_jitter < 0 or self.steer_jitter < 0:
+            raise ValueError("obs_jitter and steer_jitter must be non-negative")
+        if self.steer_jitter > 0 and self.steer_col is None:
+            raise ValueError("steer_jitter needs steer_col")
 
 
 @dataclass(frozen=True)
@@ -222,6 +227,9 @@ def train(
         obs = train_set.obs[idx]
         if config.obs_jitter > 0:
             obs = obs + config.obs_jitter * torch.randn(obs.shape, generator=generator).to(obs.device)
+        if config.steer_jitter > 0:
+            obs = obs.clone()
+            obs[:, config.steer_col] += config.steer_jitter * torch.randn(len(obs), generator=generator).to(obs.device)
         loss = (policy(obs) - train_set.label[idx]).square().mean()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -347,6 +355,10 @@ def main(argv: list[str] | None = None) -> None:
         "--obs-jitter", type=float, default=0.0,
         help="std of Gaussian noise added to training observations (labels unchanged)",
     )
+    parser.add_argument(
+        "--steer-jitter", type=float, default=0.0,
+        help="std of Gaussian noise added only to the wheel-angle feature of training observations",
+    )
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=TrainConfig.max_steps)
@@ -373,7 +385,12 @@ def main(argv: list[str] | None = None) -> None:
         starts=StartConfig(args.start_lateral, args.start_heading), generator=gen, track_ids=track_ids,
     )
     collect_seconds = time.perf_counter() - t0
-    train_config = TrainConfig(max_steps=args.max_steps, seed=args.seed, obs_jitter=args.obs_jitter)
+    if args.steer_jitter > 0 and args.no_steer_obs:
+        parser.error("--steer-jitter needs the wheel angle in the observation")
+    train_config = TrainConfig(
+        max_steps=args.max_steps, seed=args.seed, obs_jitter=args.obs_jitter,
+        steer_jitter=args.steer_jitter, steer_col=train_env.sensor.config.n_rays if args.steer_jitter > 0 else None,
+    )
     result = train(expert.data, PolicyConfig(args.width, args.depth), train_config, args.device, selector)
 
     # The hand-written ray policy on the same validation states, as a reference point.

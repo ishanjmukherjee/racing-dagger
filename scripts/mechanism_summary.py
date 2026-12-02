@@ -1,0 +1,124 @@
+"""Compare behavior cloning across the settings that test why small collection noise helps it.
+
+Each setting is a sweep directory of 200-step-rollout runs; the label of
+each is given on the command line as LABEL=DIR. For every track width the
+first figure plots mean crash-free rate against labels (seeds 0-9, so every
+setting has the same seeds), behavior cloning as solid lines and DAgger,
+where a setting has it, dashed. The second plots behavior cloning's
+disagreement with the expert on its own driving states divided by its
+held-out error on expert states (geometric mean over seeds): near 1 when
+what it learned from expert states carries over to its own, large when it
+does not. A CSV holds both per setting, width and budget.
+
+Usage:
+  uv run python scripts/mechanism_summary.py OUT_PREFIX LABEL=DIR [LABEL=DIR ...]
+writes OUT_PREFIX.png, OUT_PREFIX_own_over_heldout.png and OUT_PREFIX.csv.
+"""
+
+import csv
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+SEEDS = set(range(10))
+out = Path(sys.argv[1])
+settings = [(a.split("=", 1)[0], Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
+
+runs = defaultdict(list)  # (label, method, width, budget) -> list of (crash_free, own, heldout)
+for label, root in settings:
+    for report in root.glob("*/report.json"):
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
+        if int(m[4]) not in SEEDS:
+            continue
+        r = json.loads(report.read_text())
+        runs[(label, m[1], float(m[2]), int(m[3]))].append(
+            (r["eval"]["crash_free"], r["eval"]["learner_state_mse"], r["train"]["val_mse"]))
+# Only widths that more than two settings cover; the baselines alone also have 8 m.
+widths = sorted({w for w in {k[2] for k in runs} if len({k[0] for k in runs if k[2] == w}) > 2}, reverse=True)
+
+rows = []
+for (label, method, w, b), v in sorted(runs.items()):
+    v = np.array(v)
+    rows.append({"setting": label, "method": method, "width": w, "budget": b, "seeds": len(v),
+                 "crash_free_mean": v[:, 0].mean(), "crash_free_se": v[:, 0].std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else np.nan,
+                 "own_over_heldout_geomean": float(np.exp(np.mean(np.log(v[:, 1] / v[:, 2]))))})
+out.parent.mkdir(parents=True, exist_ok=True)
+with open(out.with_suffix(".csv"), "w", newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+
+SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
+PALETTE = ["#0b0b0b", "#8c8c8c", "#2a78d6", "#7fb1ea", "#eb6834", "#f2a37a", "#2e9e5b", "#8d5bd6",
+           "#c9a227", "#d6457a"]
+color = {label: PALETTE[i % len(PALETTE)] for i, (label, _) in enumerate(settings)}
+plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
+                     "xtick.color": MUTED, "ytick.color": MUTED})
+
+
+def panel_grid():
+    fig, axes = plt.subplots(1, len(widths), figsize=(3.3 * len(widths), 3.6), sharey=True, squeeze=False,
+                             facecolor=SURFACE)
+    for ax in axes[0]:
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.set_xscale("log")
+        ax.set_xlabel("labels")
+    return fig, axes[0]
+
+
+fig, axes = panel_grid()
+for ax, w in zip(axes, widths):
+    for label, _ in settings:
+        for method, ls, lw in (("bc", "-", 1.8), ("dagger", (0, (4, 3)), 1.2)):
+            sel = [r for r in rows if r["setting"] == label and r["method"] == method and r["width"] == w]
+            if not sel:
+                continue
+            ax.plot([r["budget"] for r in sel], [100 * r["crash_free_mean"] for r in sel], color=color[label],
+                    ls=ls, lw=lw, marker="o" if method == "bc" else None, ms=3,
+                    label=f"{label}, {'BC' if method == 'bc' else 'DAgger'}")
+    ax.set_title(f"width {w:g} m", fontsize=10)
+axes[0].set_ylabel("crash-free (%)")
+legend = {}
+for ax in axes:
+    for h, l in zip(*ax.get_legend_handles_labels()):
+        legend.setdefault(l, h)
+handles, labels = list(legend.values()), list(legend)
+fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 5), fontsize=7.5, frameon=False)
+fig.suptitle("Behavior cloning (solid) and DAgger (dashed) under each setting, seeds 0-9, 200-step rollouts, "
+             "noise-free evaluation", fontsize=10)
+fig.tight_layout(rect=(0, 0.16, 1, 0.94))
+fig.savefig(out.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+
+fig, axes = panel_grid()
+for ax, w in zip(axes, widths):
+    for label, _ in settings:
+        sel = [r for r in rows if r["setting"] == label and r["method"] == "bc" and r["width"] == w]
+        if sel:
+            ax.plot([r["budget"] for r in sel], [r["own_over_heldout_geomean"] for r in sel], color=color[label],
+                    lw=1.8, marker="o", ms=3, label=label)
+    ax.set_yscale("log")
+    ax.axhline(1, color=MUTED, lw=0.8, ls=(0, (2, 2)))
+    ax.set_title(f"width {w:g} m", fontsize=10)
+axes[0].set_ylabel("own-state / held-out error (BC)")
+legend = {}
+for ax in axes:
+    for h, l in zip(*ax.get_legend_handles_labels()):
+        legend.setdefault(l, h)
+handles, labels = list(legend.values()), list(legend)
+fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 7), fontsize=7.5, frameon=False)
+fig.suptitle("Behavior cloning: disagreement on its own driving states over held-out error on expert states "
+             "(geometric mean over seeds 0-9)", fontsize=10)
+fig.tight_layout(rect=(0, 0.1, 1, 0.94))
+second = out.with_name(out.name + "_own_over_heldout.png")
+fig.savefig(second, dpi=140, facecolor=SURFACE)
+print(f"wrote {out.with_suffix('.png')}, {second} and {out.with_suffix('.csv')}")

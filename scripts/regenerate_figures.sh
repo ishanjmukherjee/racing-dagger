@@ -104,3 +104,13 @@ $PY scripts/plot_expert_data.py $O/investigation/expert_data.png
 $PY scripts/plot_expert_data.py $O/investigation/expert_data.png --shared-axes
 $PY scripts/plot_expert_examples.py $O/investigation/expert_examples.png
 echo "regenerated all figures"
+
+mkdir -p $O/mechanism
+$PY scripts/expert_noise_footprint.py $O/mechanism/expert_noise_footprint
+$PY scripts/mechanism_summary.py $O/mechanism/bc_settings \
+    "noise 0=$O/sweep_h200" "noise 0.002=$O/sweep_h200_noise0.002" \
+    "no wheel angle=$O/sweep_h200_nosteer" "no wheel angle, noise 0.002=$O/sweep_h200_nosteer_noise0.002" \
+    "wheel-angle jitter 0.0005=$O/sweep_h200_steerjitter0.0005" "wheel-angle jitter 0.002=$O/sweep_h200_steerjitter0.002" \
+    "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01" \
+    "all-input jitter 0.002=$O/sweep_h200_jitter0.002" "all-input jitter 0.01=$O/sweep_h200_jitter0.01" \
+    "offset starts=$O/sweep_h200_starts"
