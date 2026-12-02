@@ -1,0 +1,14 @@
+{
+  "n_tracks": 200,
+  "laps": 2.0,
+  "seed": 0,
+  "rows": [
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.04926953010688766,
+      "p99_max_abs_lateral": 0.538053174768027
+    }
+  ]
+}

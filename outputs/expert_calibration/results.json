@@ -1,0 +1,259 @@
+{
+  "n_tracks": 200,
+  "laps": 2.0,
+  "seed": 0,
+  "rows": [
+    {
+      "lookahead": 3.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.0063205977785832914,
+      "p99_max_abs_lateral": 0.09823344013406612
+    },
+    {
+      "lookahead": 3.0,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.05133016017751478,
+      "p99_max_abs_lateral": 0.29341041393851147
+    },
+    {
+      "lookahead": 3.0,
+      "steer_noise": 0.4,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.12521240978062267,
+      "p99_max_abs_lateral": 0.9703609204432806
+    },
+    {
+      "lookahead": 3.0,
+      "steer_noise": 0.6,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.23892507126079907,
+      "p99_max_abs_lateral": 2.8650797423508707
+    },
+    {
+      "lookahead": 3.0,
+      "steer_noise": 0.8,
+      "crash_free": 0.885,
+      "mean_abs_lateral": 0.43063237646479685,
+      "p99_max_abs_lateral": 4.156294360032189
+    },
+    {
+      "lookahead": 3.0,
+      "steer_noise": 1.0,
+      "crash_free": 0.25,
+      "mean_abs_lateral": 0.7229329613504195,
+      "p99_max_abs_lateral": 4.304454400995982
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.021645447351240975,
+      "p99_max_abs_lateral": 0.2649003184791076
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.09195511006146856,
+      "p99_max_abs_lateral": 0.4856375515862058
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.4,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.20476563652118315,
+      "p99_max_abs_lateral": 1.2271895712300342
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.6,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.3467499985312968,
+      "p99_max_abs_lateral": 2.6403537794474325
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.8,
+      "crash_free": 0.95,
+      "mean_abs_lateral": 0.5266903050772437,
+      "p99_max_abs_lateral": 4.184057680701329
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 1.0,
+      "crash_free": 0.375,
+      "mean_abs_lateral": 0.7645377920854857,
+      "p99_max_abs_lateral": 4.359564469494335
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.04994546622999426,
+      "p99_max_abs_lateral": 0.5216240276355617
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.1444185546610826,
+      "p99_max_abs_lateral": 0.7613431070356289
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.4,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.30303826626127417,
+      "p99_max_abs_lateral": 1.7052082435488745
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.6,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.49569913376600383,
+      "p99_max_abs_lateral": 3.0385440685435054
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.8,
+      "crash_free": 0.9,
+      "mean_abs_lateral": 0.7225134378228674,
+      "p99_max_abs_lateral": 4.139035736006508
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 1.0,
+      "crash_free": 0.265,
+      "mean_abs_lateral": 0.9693957338309522,
+      "p99_max_abs_lateral": 4.343565782309506
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.11116702668651658,
+      "p99_max_abs_lateral": 0.9715049028789682
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.23461455108010285,
+      "p99_max_abs_lateral": 1.2292533261320553
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 0.4,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.45983273685802195,
+      "p99_max_abs_lateral": 2.349862311259615
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 0.6,
+      "crash_free": 0.985,
+      "mean_abs_lateral": 0.7320544621856264,
+      "p99_max_abs_lateral": 4.030226230741587
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 0.8,
+      "crash_free": 0.445,
+      "mean_abs_lateral": 1.0580448618924319,
+      "p99_max_abs_lateral": 4.200333640101887
+    },
+    {
+      "lookahead": 8.0,
+      "steer_noise": 1.0,
+      "crash_free": 0.01,
+      "mean_abs_lateral": 1.2790571530177843,
+      "p99_max_abs_lateral": 4.288047258079728
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.20084625522003272,
+      "p99_max_abs_lateral": 1.4737886169338628
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.3494603739613975,
+      "p99_max_abs_lateral": 1.9085598166914337
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 0.4,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.6442384941858748,
+      "p99_max_abs_lateral": 3.2649383859076035
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 0.6,
+      "crash_free": 0.705,
+      "mean_abs_lateral": 1.0262476091556785,
+      "p99_max_abs_lateral": 4.113656666860666
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 0.8,
+      "crash_free": 0.015,
+      "mean_abs_lateral": 1.2974181054795606,
+      "p99_max_abs_lateral": 4.19812508836571
+    },
+    {
+      "lookahead": 10.0,
+      "steer_noise": 1.0,
+      "crash_free": 0.0,
+      "mean_abs_lateral": 1.4126442032808466,
+      "p99_max_abs_lateral": 4.277386795121095
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.3181083532484743,
+      "p99_max_abs_lateral": 2.038057485601201
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 0.2,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.4887918674948664,
+      "p99_max_abs_lateral": 2.684039648569797
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 0.4,
+      "crash_free": 0.96,
+      "mean_abs_lateral": 0.8628905346529305,
+      "p99_max_abs_lateral": 4.0455601825529355
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 0.6,
+      "crash_free": 0.125,
+      "mean_abs_lateral": 1.2701474780032647,
+      "p99_max_abs_lateral": 4.2062682079823785
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 0.8,
+      "crash_free": 0.0,
+      "mean_abs_lateral": 1.412347932939457,
+      "p99_max_abs_lateral": 4.260983168521887
+    },
+    {
+      "lookahead": 12.0,
+      "steer_noise": 1.0,
+      "crash_free": 0.0,
+      "mean_abs_lateral": 1.4857330577810652,
+      "p99_max_abs_lateral": 4.307053410824193
+    }
+  ]
+}

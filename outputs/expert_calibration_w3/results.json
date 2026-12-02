@@ -1,0 +1,49 @@
+{
+  "n_tracks": 200,
+  "laps": 2.0,
+  "seed": 0,
+  "rows": [
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.01915965240083638,
+      "p99_max_abs_lateral": 0.21656927284401467
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.3,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.14450000364805274,
+      "p99_max_abs_lateral": 0.8206648791036253
+    },
+    {
+      "lookahead": 4.5,
+      "steer_noise": 0.6,
+      "crash_free": 0.48,
+      "mean_abs_lateral": 0.349399601551729,
+      "p99_max_abs_lateral": 1.6439903176759243
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.0,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.044511301762092906,
+      "p99_max_abs_lateral": 0.44431396971158776
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.3,
+      "crash_free": 1.0,
+      "mean_abs_lateral": 0.21798944983262608,
+      "p99_max_abs_lateral": 1.1810681113697286
+    },
+    {
+      "lookahead": 6.0,
+      "steer_noise": 0.6,
+      "crash_free": 0.02,
+      "mean_abs_lateral": 0.4750811310588944,
+      "p99_max_abs_lateral": 1.6456714841092532
+    }
+  ]
+}
