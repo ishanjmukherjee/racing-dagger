@@ -30,6 +30,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 import numpy as np
 
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -152,7 +153,8 @@ SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 METHOD_NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 # Ordinal blue ramp: lighter for wider (easier) tracks, darker for narrower.
-RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b", "#0a2a52"]
+# Spread so neighboring widths stay distinguishable even at the dark end.
+RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#123f78", "#08203f", "#04122a"]
 WIDTH_COLOR = {w: RAMP[i] for i, w in enumerate(WIDTHS)}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED, "text.color": INK})
@@ -232,32 +234,51 @@ plt.close(fig)
 fig, ax = plt.subplots(figsize=(10.5, 4.8), facecolor=SURFACE)
 style(ax)
 ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
-ax.text(LEVELS[-1] * 100, 0.96, "R = 1: DAgger no better", color=MUTED, fontsize=8, va="top", ha="right")
+from matplotlib.lines import Line2D
+
 for w in WIDTHS:
     s = summary[w]
     x = 100 * np.array(s["levels"])
     R = np.array(s["R"], dtype=float)
     kind = np.array(s["kind"])
     c = WIDTH_COLOR[w]
+    shown = np.isin(kind, ["ok", "upper_d", "lower"]) & np.isfinite(R)
+    if not shown.any():
+        continue
+    # One line per width through every point, whatever its kind; markers say which kind.
+    ax.plot(x[shown], R[shown], color=c, lw=1.8, zorder=3)
     ok = kind == "ok"
     if ok.any():
-        ax.plot(x[ok], R[ok], color=c, lw=2, marker="o", ms=6, mec=SURFACE, mew=1.2, label=f"width {w:g} m")
         p10, p90 = np.array(s["R_p10"]), np.array(s["R_p90"])
         ax.fill_between(x[ok], p10[ok], p90[ok], color=c, alpha=0.15, lw=0)
+        ax.scatter(x[ok], R[ok], s=40, color=c, edgecolor=SURFACE, lw=1.2, zorder=4)
     # DAgger already cleared the level at the smallest budget, so its true
     # label count is lower and R is at least the value shown.
     early = kind == "upper_d"
     if early.any():
-        ax.plot(x[early], R[early], color=c, lw=1.2, ls=(0, (2, 2)), marker="o", ms=6, mfc=SURFACE, mec=c, mew=1.5,
-                label=f"width {w:g} m: at least (DAgger reached it at the smallest budget)")
+        ax.scatter(x[early], R[early], s=40, color=SURFACE, edgecolor=c, lw=1.6, zorder=4)
     low = kind == "lower"
     if low.any():
-        ax.scatter(x[low], R[low], marker="^", s=50, color=c, edgecolor=SURFACE, lw=1,
-                   label=f"width {w:g} m: at least (BC never reaches it)", zorder=4)
+        ax.scatter(x[low], R[low], marker="^", s=55, color=c, edgecolor=SURFACE, lw=1, zorder=4)
+
+width_handles = [Line2D([], [], color=WIDTH_COLOR[w], lw=1.8, label=f"width {w:g} m")
+                 for w in WIDTHS if any(k != "none" for k in summary[w]["kind"])]
+kind_handles = [
+    Line2D([], [], ls="", marker="o", ms=6.5, color=MUTED, mec=SURFACE, label="measured"),
+    Line2D([], [], ls="", marker="o", ms=6.5, color=SURFACE, mec=MUTED, mew=1.6,
+           label="at least: DAgger reached it at the smallest budget"),
+    Line2D([], [], ls="", marker="^", ms=7.5, color=MUTED, mec=SURFACE, label="at least: BC never reaches it"),
+    Line2D([], [], color=MUTED, lw=1, ls=(0, (4, 3)), label="R = 1: DAgger no better"),
+]
 ax.set_yscale("log")
+# Plain numbers on the log axis, whatever its range.
+ax.yaxis.set_major_locator(matplotlib.ticker.FixedLocator([0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200]))
+ax.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
+ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-ax.legend(fontsize=7.5, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+ax.legend(handles=width_handles + [Line2D([], [], ls="", label=" ")] + kind_handles, fontsize=8, frameon=False,
+          loc="upper left", bbox_to_anchor=(1.01, 1.0))
 ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
              "Bands: 10th-90th percentile over seed bootstraps." + TAG, fontsize=10)
 fig.tight_layout()
