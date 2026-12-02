@@ -81,6 +81,11 @@ for xs in linear log; do
     $PY scripts/plot_disagreement_time.py $dt/C_${xs}_${ys}.png "${two[@]}" --plot C --xscale $xs --yscale $ys
   done
 done
+# Linear vs quadratic growth of summed disagreement, and the crash-accounting
+# model (figures and CSVs of every fit).
+$PY scripts/disagreement_scaling.py $dt/scaling "${two[@]}"
+$PY scripts/crash_model.py $dt/crash_model "${two[@]}"
+$PY scripts/crash_model.py $dt/crash_model_from_step20 "${two[@]}" --start-step 20
 
 # Investigations.
 $PY scripts/probe_steering.py $O/sweep_bc_dagger $O/investigation/steer_probe.png
