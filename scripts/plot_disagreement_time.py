@@ -122,7 +122,7 @@ for r, noise in enumerate(noises):
         if r == 0:
             ax.set_title(f"width {w:g} m", fontsize=10)
         if c == 0:
-            ax.set_ylabel(f"noise {noise:g}\n{YLABEL[args.plot]}")
+            ax.set_ylabel(f"collection noise {noise:g}")
         if r == len(noises) - 1:
             ax.set_xlabel("step of the lap (0.5 m each)" if args.plot != "B" else "step T of the lap (0.5 m each)")
 handles, labels = axes[0, 0].get_legend_handles_labels()
