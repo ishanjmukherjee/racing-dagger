@@ -20,6 +20,12 @@ Two more figures show the spread across seeds, one per error type
 as a line and the 10th-90th percentile across seeds as a band. With 5 DAgger
 seeds that band is close to their full range.
 
+A combined figure (``_spread_combined``) puts all four series and their
+spreads in one grid. Each method keeps its hue, dark for its own driving
+states and light for held-out training states. Own-state spread is a filled
+band; held-out spread is an outlined band with no fill, so the two stay
+separable where they overlap.
+
 Usage: uv run python scripts/fig3_grid.py OUT.png NOISE=SWEEP_DIR [NOISE=SWEEP_DIR ...]
 """
 
@@ -145,6 +151,62 @@ for key, (field, what) in SPREAD.items():
     fig.savefig(spread_out, dpi=140, facecolor=SURFACE)
     plt.close(fig)
     print(f"wrote {spread_out}")
+
+# Combined spread figure: all four series in one grid.
+SHADE = {("bc", "learner"): "#1c5cab", ("bc", "val"): "#86b6ef",
+         ("dagger", "learner"): "#b8461c", ("dagger", "val"): "#f4a582"}
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+for r, noise in enumerate(noises):
+    runs = data[noise]
+    for c, w in enumerate(widths):
+        ax = axes[r, c]
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        bs = sorted({k[2] for k in runs if k[1] == w and runs[("bc", w, k[2])]["learner"]
+                     and runs[("dagger", w, k[2])]["learner"]})
+        for method in ("bc", "dagger"):
+            for field in ("val", "learner"):
+                col = SHADE[(method, field)]
+                vals = [np.asarray(runs[(method, w, n)][field], dtype=float) for n in bs]
+                vals = [v[v > 0] for v in vals]
+                lo = [np.percentile(v, 10) for v in vals]
+                hi = [np.percentile(v, 90) for v in vals]
+                if field == "learner":
+                    ax.fill_between(bs, lo, hi, color=col, alpha=0.2, lw=0)
+                    ax.plot(bs, [gmean(v) for v in vals], color=col, lw=1.8, zorder=4)
+                else:
+                    ax.plot(bs, lo, color=col, lw=0.9, ls=(0, (1, 1.5)), zorder=3)
+                    ax.plot(bs, hi, color=col, lw=0.9, ls=(0, (1, 1.5)), zorder=3)
+                    ax.plot(bs, [gmean(v) for v in vals], color=col, lw=1.5, ls=(0, (4, 2)), zorder=4)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
+        ax.minorticks_off()
+        if r == 0:
+            ax.set_title(f"width {w:g} m", fontsize=10)
+        if c == 0:
+            ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
+        if r == len(noises) - 1:
+            ax.set_xlabel("expert labels")
+legend = []
+for method in ("bc", "dagger"):
+    legend += [
+        (plt.Line2D([], [], color=SHADE[(method, "learner")], lw=1.8),
+         f"{NAME[method]}: own driving states (filled band)"),
+        (plt.Line2D([], [], color=SHADE[(method, "val")], lw=1.5, ls=(0, (4, 2))),
+         f"{NAME[method]}: held-out training states (outlined band)"),
+    ]
+fig.legend([h for h, _ in legend], [l for _, l in legend], loc="lower center", ncol=4, fontsize=8, frameon=False)
+fig.suptitle("Disagreement with the expert, by collection noise. Lines: geometric mean over seeds (25 BC, 5 DAgger); "
+             "bands: 10th-90th percentile across seeds.\nBC's held-out states are expert states; DAgger's mix expert "
+             "and learner states. Evaluation is noise-free.", fontsize=10)
+fig.tight_layout(rect=(0, 0.03, 1, 0.965))
+combined_out = out.with_name(f"{out.stem}_spread_combined{out.suffix}")
+fig.savefig(combined_out, dpi=140, facecolor=SURFACE)
+plt.close(fig)
+print(f"wrote {combined_out}")
 
 print("ratio of own-state to held-out error, geometric mean over budgets:")
 print(f"{'noise':>5} | " + " ".join(f"{'w' + format(w, 'g'):>13}" for w in widths))
