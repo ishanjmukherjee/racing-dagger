@@ -5,7 +5,7 @@
 # scratch (seconds to a few minutes on a laptop). Sweep figures are redrawn
 # from the reports already in outputs/sweep_*; nothing is retrained. The
 # steering probe needs the 2 m policies of outputs/sweep_bc_dagger, and the
-# disagreement-over-time figures need disagreement.npz files from
+# disagreement-over-time and horizon figures need disagreement.npz files from
 # scripts/reeval_disagreement.py.
 #
 # Not regenerated here: each run's curve.png, written once by train.py while
@@ -86,6 +86,10 @@ done
 $PY scripts/disagreement_scaling.py $dt/scaling "${two[@]}"
 $PY scripts/crash_model.py $dt/crash_model "${two[@]}"
 $PY scripts/crash_model.py $dt/crash_model_from_step20 "${two[@]}" --start-step 20
+# Exchange rate against horizon: policies scored by survival to step T (and,
+# with disagreement_4laps.npz files, crash-free over 1-4 laps).
+mkdir -p $O/horizon
+$PY scripts/horizon_exchange.py $O/horizon/horizon_exchange "${two[@]}"
 
 # Investigations.
 $PY scripts/probe_steering.py $O/sweep_bc_dagger $O/investigation/steer_probe.png
