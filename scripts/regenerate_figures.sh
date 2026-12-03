@@ -116,6 +116,10 @@ $PY scripts/mechanism_summary.py $O/mechanism/bc_settings \
     "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01" \
     "all-input jitter 0.002=$O/sweep_h200_jitter0.002" "all-input jitter 0.01=$O/sweep_h200_jitter0.01" \
     "offset starts=$O/sweep_h200_starts"
+$PY scripts/mechanism_summary.py $O/mechanism/bc_settings_main \
+    "noise 0=$O/sweep_h200" "noise 0.002=$O/sweep_h200_noise0.002" "no wheel angle=$O/sweep_h200_nosteer" \
+    "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01" "all-input jitter 0.01=$O/sweep_h200_jitter0.01" \
+    "offset starts=$O/sweep_h200_starts" --widths 3 2.5 2 --dagger "noise 0"
 for w in 2 3; do
   $PY scripts/probe_settings.py $O/mechanism/steer_probe_w$w --width $w \
       "noise 0=$O/sweep_h200" "noise 0.002=$O/sweep_h200_noise0.002" "noise 0.2=$O/sweep_h200_noise0.2" \

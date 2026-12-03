@@ -19,7 +19,8 @@ change instead, per track width and noise level, from expert rollouts of
 
 Usage:
   uv run python scripts/expert_noise_footprint.py OUT_PREFIX [--noises 0 0.0005 ...] [--widths 3 2.5 ...]
-writes OUT_PREFIX.csv and OUT_PREFIX.png.
+writes OUT_PREFIX.csv and OUT_PREFIX.png. The figure shows only --plot-widths;
+--replot redraws it from an existing OUT_PREFIX.csv without simulating.
 """
 
 import argparse
@@ -43,6 +44,8 @@ parser.add_argument("--noises", type=float, nargs="+", default=[0, 0.0005, 0.002
 parser.add_argument("--widths", type=float, nargs="+", default=[8, 3, 2.75, 2.5, 2.25, 2])
 parser.add_argument("--cars", type=int, default=1000)
 parser.add_argument("--horizon", type=int, default=200)
+parser.add_argument("--plot-widths", type=float, nargs="+", default=[8, 3, 2])
+parser.add_argument("--replot", action="store_true")
 args = parser.parse_args()
 torch.set_grad_enabled(False)
 
@@ -74,72 +77,75 @@ def bc_epsilon(w, noise):
     return float(np.mean(vals)) if vals else float("nan")
 
 
-rows = []
-for w in args.widths:
-    clean_env = RacingEnv.from_split(tracks_dir(w) / "train.npz", car=CarConfig(steer_noise=0.0))
-    starts = sample_starts(clean_env, args.cars, generator=torch.Generator().manual_seed(1))
-    clean_pos, clean_copy, clean_mask = drive(clean_env, starts, seed=2)
-    for noise in args.noises:
-        if noise == 0:
-            pos, copy_err, mask = clean_pos, clean_copy, clean_mask
-        else:
-            env = RacingEnv.from_split(tracks_dir(w) / "train.npz", car=CarConfig(steer_noise=noise))
-            pos, copy_err, mask = drive(env, starts, seed=2)
-        both = (mask & clean_mask)[20:]
-        dev = (pos - clean_pos).norm(dim=-1)[20:][both].numpy()
-        rows.append({
-            "width": w, "noise": noise,
-            "copy_mse": float(copy_err[mask].mean()),
-            "copy_mse_after_step20": float(copy_err[20:][mask[20:]].mean()),
-            "bc_epsilon_10k": bc_epsilon(w, noise),
-            "path_dev_median_m": float(np.median(dev)),
-            "path_dev_p95_m": float(np.quantile(dev, 0.95)),
-            "path_dev_median_over_halfwidth": float(np.median(dev) / (w / 2)),
-            "path_dev_p95_over_halfwidth": float(np.quantile(dev, 0.95) / (w / 2)),
-        })
-        print({k: (round(v, 7) if isinstance(v, float) else v) for k, v in rows[-1].items()}, flush=True)
+if args.replot:
+    with open(args.out_prefix.with_suffix(".csv")) as f:
+        rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+else:
+    rows = []
+    for w in args.widths:
+        clean_env = RacingEnv.from_split(tracks_dir(w) / "train.npz", car=CarConfig(steer_noise=0.0))
+        starts = sample_starts(clean_env, args.cars, generator=torch.Generator().manual_seed(1))
+        clean_pos, clean_copy, clean_mask = drive(clean_env, starts, seed=2)
+        for noise in args.noises:
+            if noise == 0:
+                pos, copy_err, mask = clean_pos, clean_copy, clean_mask
+            else:
+                env = RacingEnv.from_split(tracks_dir(w) / "train.npz", car=CarConfig(steer_noise=noise))
+                pos, copy_err, mask = drive(env, starts, seed=2)
+            both = (mask & clean_mask)[20:]
+            dev = (pos - clean_pos).norm(dim=-1)[20:][both].numpy()
+            rows.append({
+                "width": w, "noise": noise,
+                "copy_mse": float(copy_err[mask].mean()),
+                "copy_mse_after_step20": float(copy_err[20:][mask[20:]].mean()),
+                "bc_epsilon_10k": bc_epsilon(w, noise),
+                "path_dev_median_m": float(np.median(dev)),
+                "path_dev_p95_m": float(np.quantile(dev, 0.95)),
+                "path_dev_median_over_halfwidth": float(np.median(dev) / (w / 2)),
+                "path_dev_p95_over_halfwidth": float(np.quantile(dev, 0.95) / (w / 2)),
+            })
+            print({k: (round(v, 7) if isinstance(v, float) else v) for k, v in rows[-1].items()}, flush=True)
 
-args.out_prefix.parent.mkdir(parents=True, exist_ok=True)
-with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
-    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-    writer.writeheader()
-    writer.writerows(rows)
+    args.out_prefix.parent.mkdir(parents=True, exist_ok=True)
+    with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
 
 SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
-RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0a2a52"]
-widths = sorted(args.widths, reverse=True)
+RAMP = ["#86b6ef", "#2a78d6", "#0a2a52"]
+widths = sorted(args.plot_widths, reverse=True)
 color = {w: RAMP[i % len(RAMP)] for i, w in enumerate(widths)}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), facecolor=SURFACE)
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), facecolor=SURFACE)
 for ax in axes:
     ax.set_facecolor(SURFACE)
     ax.grid(True, color=GRID, lw=0.8)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.set_xscale("symlog", linthresh=0.0005, linscale=0.5)
-    ax.set_xlim(-0.0001, None)
-    ax.set_xticks([0, 1e-3, 1e-2, 1e-1], ["0", "0.001", "0.01", "0.1"])
+    ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("collection noise (symlog)")
+    ax.set_xlabel("collection noise (fraction of full lock)")
+# Track shapes do not depend on width, so the copying error is the same on every width.
+copy = [r for r in rows if r["width"] == widths[0] and r["noise"] > 0]
+axes[0].plot([r["noise"] for r in copy], [r["copy_mse_after_step20"] for r in copy], color="#eb6834", lw=2.2,
+             marker="o", ms=4, label="copy the wheel angle (any width)")
 for w in widths:
-    sel = [r for r in rows if r["width"] == w]
+    sel = [r for r in rows if r["width"] == w and r["noise"] > 0]
     x = [r["noise"] for r in sel]
-    axes[0].plot(x, [r["copy_mse_after_step20"] for r in sel], color=color[w], lw=1.8, marker="o", ms=4,
-                 label=f"{w:g} m: copy the wheel angle")
-    axes[0].plot(x, [r["bc_epsilon_10k"] for r in sel], color=color[w], lw=1, ls=(0, (3, 2)), marker="s", ms=3,
-                 label=f"{w:g} m: BC held-out error, 10k")
-    axes[1].plot(x, [max(r["path_dev_median_over_halfwidth"], 1e-9) for r in sel], color=color[w], lw=1.8,
-                 marker="o", ms=4, label=f"{w:g} m median")
-    axes[1].plot(x, [max(r["path_dev_p95_over_halfwidth"], 1e-9) for r in sel], color=color[w], lw=1,
-                 ls=(0, (3, 2)), label=f"{w:g} m 95th pct")
+    axes[0].plot(x, [r["bc_epsilon_10k"] for r in sel], color=color[w], lw=1.4, marker="s", ms=3,
+                 label=f"BC held-out error at 10k labels, {w:g} m")
+    axes[1].plot(x, [r["path_dev_median_over_halfwidth"] for r in sel], color=color[w], lw=1.8, marker="o", ms=4,
+                 label=f"{w:g} m")
+zero = rows[[r["noise"] for r in rows].index(0)]["copy_mse_after_step20"]
+axes[0].axhline(zero, color="#eb6834", lw=0.8, ls=(0, (2, 2)))
 axes[0].set_ylabel("mean squared error against the expert's label")
-axes[0].set_title("Error of copying the wheel angle, vs. BC's held-out error", fontsize=10)
-axes[1].set_ylabel("distance from the noise-free path / half-width")
-axes[1].set_title("How far noisy expert rollouts leave the noise-free path (steps 20-200)", fontsize=10)
-axes[0].legend(fontsize=6.5, frameon=False, ncol=2)
-axes[1].legend(fontsize=6.5, frameon=False, ncol=2)
-fig.suptitle("What small collection noise changes in the expert's data (expert rollouts of "
-             f"{args.horizon} steps, {args.cars} starts per width)", fontsize=10)
+axes[0].set_title("Copying the wheel angle stops paying off above ~0.005\n(dotted: copying error at noise 0)", fontsize=10)
+axes[1].set_ylabel("median distance from the noise-free path / half-width")
+axes[1].set_title("How far noisy expert rollouts leave the noise-free path\n(steps 20-200)", fontsize=10)
+axes[0].legend(fontsize=7.5, frameon=False)
+axes[1].legend(fontsize=7.5, frameon=False, title="track width", title_fontsize=7.5)
+fig.suptitle("What small collection noise changes in the expert's data", fontsize=10)
 fig.tight_layout()
 fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
 print(f"wrote {args.out_prefix.with_suffix('.csv')} and {args.out_prefix.with_suffix('.png')}")

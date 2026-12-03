@@ -10,7 +10,7 @@ A kinematic bicycle drives at 10 m/s on random closed tracks 2-8 m wide. A pure-
 
 ![Exchange rate by track width](outputs/sweep_h200/analysis/fig2_exchange_rate.png)
 
-R against horizon: [`outputs/horizon/`](outputs/horizon).
+[R against horizon](outputs/horizon/horizon_exchange.png).
 
 **2. Tiny collection noise erases most of it.** Steering noise of 0.005 of full lock (about 3 mm of drift) brings R to 2-5 on every width, and 0.2 to about 1, though the expert's states reach no further from the centerline.
 
@@ -22,7 +22,7 @@ R against horizon: [`outputs/horizon/`](outputs/horizon).
 
 The same counting only cars still driving: [`scaling.png`](outputs/disagreement_time_4laps/scaling.png).
 
-**4. Most of the gap comes from BC copying the wheel angle.** Without noise, the observed wheel angle is the expert's previous command, and copying it matches the label about as well as BC's held-out error (MSE 3.2e-5). BC leans on it, so on its own drives it carries its own mistakes forward: its error there is 65-420x its held-out error.
+**4. Most of the gap comes from BC copying the wheel angle.** Without noise, the observed wheel angle is the expert's previous command, and copying it matches the label about as well as BC's held-out error. BC leans on it (command slope 0.8-0.9 against that input, where 1 is pure copying), so its steering errors persist from step to step. Its error on its own states is 65-420x its held-out error, and placed off-center on a straight it barely steers back.
 
 | BC, 10k labels, crash-free % | 3 m | 2.5 m | 2 m |
 |---|---|---|---|
@@ -33,11 +33,17 @@ The same counting only cars still driving: [`scaling.png`](outputs/disagreement_
 | start collection off the centerline (0.3 m, 0.1 rad) | 98.3 | 93.6 | 66.3 |
 | DAgger, noise 0 | 98.8 | 99.4 | 99.4 |
 
-Without the wheel angle, R at 95% falls to 0.3-4 on every width (10 BC and 3 DAgger seeds, wide bands). Jittering only that input during training reproduces the noise effect without changing which states are visited. The large R at noise 0 is thus mostly causal confusion, from a feature that predicts the expert's labels but not the right action off its path, rather than the T² compounding of the classic BC bound.
+This is not missing coverage. BC trained on the same expert data without the wheel angle corrects offsets as hard as the expert (1.1-1.2x). Its R at 95% is 0.4-0.8 on 3-2.5 m and 2.7-2.9 on 2.25 and 2 m (10 seeds of each method), and barely grows with horizon. It loses at most 0.2 points between the first and fourth lap. The large R at noise 0 is mostly causal confusion, a feature that predicts the expert's labels but not the right action off its path, rather than the T² compounding of the classic BC bound.
 
-![BC and DAgger under each setting](outputs/mechanism/bc_settings.png)
+![Steering probe on 2 m straights](outputs/mechanism/steer_probe_w2.png)
 
-What small noise changes in the expert's data: [`expert_noise_footprint.png`](outputs/mechanism/expert_noise_footprint.png).
+![Exchange rate against horizon, with and without the wheel angle](outputs/mechanism/horizon_exchange.png)
+
+Small noise acts on the same channel. Noise 0.002 does not teach BC to correct offsets, but it lowers the copying slope from 0.78 to 0.69 on 3 m, enough for a steering error to fade. After a kick to the wheel, the car peaks at 0.075 of the half-width off center instead of drifting to 0.21. On 2 m the slope barely moves (0.92 to 0.89), and noise 0.002 helps much less.
+
+![Wheel-angle copying, recovery and own-lap offsets on 3 m](outputs/mechanism/dynamics_w3.png)
+
+More: [the table's settings across budgets](outputs/mechanism/bc_settings_main.png), [what small noise changes in expert data](outputs/mechanism/expert_noise_footprint.png).
 
 ## Using the code
 
@@ -48,4 +54,4 @@ uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w3 --labels 10000
 scripts/regenerate_figures.sh   # every committed figure, from committed results
 ```
 
-Implementation details, sweep layout and cluster notes are in [AGENTS.md](AGENTS.md).
+Implementation details and sweep layout are in [AGENTS.md](AGENTS.md).

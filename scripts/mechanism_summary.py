@@ -11,14 +11,16 @@ what it learned from expert states carries over to its own, large when it
 does not. A CSV holds both per setting, width and budget.
 
 Usage:
-  uv run python scripts/mechanism_summary.py OUT_PREFIX LABEL=DIR [LABEL=DIR ...]
+  uv run python scripts/mechanism_summary.py OUT_PREFIX LABEL=DIR [LABEL=DIR ...] [--widths 3 2.5 2] [--dagger LABEL ...]
 writes OUT_PREFIX.png, OUT_PREFIX_own_over_heldout.png and OUT_PREFIX.csv.
+--widths limits the panels (default: every width more than two settings
+cover); --dagger draws DAgger only for those settings (default: all).
 """
 
+import argparse
 import csv
 import json
 import re
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -28,9 +30,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("out_prefix", type=Path)
+parser.add_argument("settings", nargs="+", help="LABEL=DIR")
+parser.add_argument("--widths", type=float, nargs="+")
+parser.add_argument("--dagger", nargs="+")
+args = parser.parse_args()
 SEEDS = set(range(10))
-out = Path(sys.argv[1])
-settings = [(a.split("=", 1)[0], Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
+out = args.out_prefix
+settings = [(a.split("=", 1)[0], Path(a.split("=", 1)[1])) for a in args.settings]
 
 runs = defaultdict(list)  # (label, method, width, budget) -> list of (crash_free, own, heldout)
 for label, root in settings:
@@ -42,7 +50,8 @@ for label, root in settings:
         runs[(label, m[1], float(m[2]), int(m[3]))].append(
             (r["eval"]["crash_free"], r["eval"]["learner_state_mse"], r["train"]["val_mse"]))
 # Only widths that more than two settings cover; the baselines alone also have 8 m.
-widths = sorted({w for w in {k[2] for k in runs} if len({k[0] for k in runs if k[2] == w}) > 2}, reverse=True)
+widths = sorted(args.widths or {w for w in {k[2] for k in runs} if len({k[0] for k in runs if k[2] == w}) > 2},
+                reverse=True)
 
 rows = []
 for (label, method, w, b), v in sorted(runs.items()):
@@ -81,7 +90,7 @@ for ax, w in zip(axes, widths):
     for label, _ in settings:
         for method, ls, lw in (("bc", "-", 1.8), ("dagger", (0, (4, 3)), 1.2)):
             sel = [r for r in rows if r["setting"] == label and r["method"] == method and r["width"] == w]
-            if not sel:
+            if not sel or (method == "dagger" and args.dagger and label not in args.dagger):
                 continue
             ax.plot([r["budget"] for r in sel], [100 * r["crash_free_mean"] for r in sel], color=color[label],
                     ls=ls, lw=lw, marker="o" if method == "bc" else None, ms=3,
@@ -93,10 +102,12 @@ for ax in axes:
     for h, l in zip(*ax.get_legend_handles_labels()):
         legend.setdefault(l, h)
 handles, labels = list(legend.values()), list(legend)
-fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 5), fontsize=7.5, frameon=False)
+ncol = min(len(labels), 4 if len(labels) <= 8 else 5)
+rows_legend = -(-len(labels) // ncol)
+fig.legend(handles, labels, loc="lower center", ncol=ncol, fontsize=7.5, frameon=False)
 fig.suptitle("Behavior cloning (solid) and DAgger (dashed) under each setting, seeds 0-9, 200-step rollouts, "
              "noise-free evaluation", fontsize=10)
-fig.tight_layout(rect=(0, 0.16, 1, 0.94))
+fig.tight_layout(rect=(0, 0.06 + 0.05 * rows_legend, 1, 0.94))
 fig.savefig(out.with_suffix(".png"), dpi=140, facecolor=SURFACE)
 
 fig, axes = panel_grid()
