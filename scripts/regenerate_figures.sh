@@ -106,6 +106,8 @@ $PY scripts/plot_expert_examples.py $O/investigation/expert_examples.png
 echo "regenerated all figures"
 
 mkdir -p $O/mechanism
+$PY scripts/analyze_sweep.py $O/sweep_h200_nosteer $O/sweep_h200_nosteer/analysis "no wheel angle"
+$PY scripts/analyze_sweep.py $O/sweep_h200_nosteer_noise0.002 $O/sweep_h200_nosteer_noise0.002/analysis "no wheel angle, collection noise 0.002"
 $PY scripts/expert_noise_footprint.py $O/mechanism/expert_noise_footprint
 $PY scripts/mechanism_summary.py $O/mechanism/bc_settings \
     "noise 0=$O/sweep_h200" "noise 0.002=$O/sweep_h200_noise0.002" \
