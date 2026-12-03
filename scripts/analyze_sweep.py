@@ -225,7 +225,7 @@ for a in axes:
         if ll not in l:
             h.append(hh); l.append(ll)
 axes[0].legend(h, l, loc="lower right", fontsize=8, frameon=False)
-fig.suptitle("Figure 1. Performance vs. labels. Dots: seeds; line: mean; band: seed range." + TAG, fontsize=10)
+fig.suptitle("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG, fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig1_performance.png", dpi=140, facecolor=SURFACE)
 plt.close(fig)
