@@ -40,7 +40,7 @@ fourth lap, and the step windows scale with the number of laps (fit up to
 steps, so every car is still within its laps up to step 2000.
 
 Usage:
-  uv run python scripts/crash_model.py OUT_PREFIX NOISE=SWEEP_DIR [...] [--figure-budget 10000] [--start-step 20]
+  uv run python scripts/crash_model.py OUT_PREFIX NOISE_OR_LABEL=SWEEP_DIR [...] [--figure-budget 10000] [--start-step 20]
       [--name disagreement.npz] [--laps 1]
 writes OUT_PREFIX.png and OUT_PREFIX.csv.
 """
@@ -63,7 +63,7 @@ L = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
-parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
+parser.add_argument("sweeps", nargs="+", help="NOISE_OR_LABEL=SWEEP_DIR")
 parser.add_argument("--figure-budget", type=int, default=10000)
 parser.add_argument("--start-step", type=int, default=0)
 parser.add_argument("--name", default="disagreement.npz")
@@ -73,9 +73,23 @@ T_HI, T_MAX = 500 * args.laps, 900 * args.laps
 S = args.start_step
 
 agg = defaultdict(lambda: {"err": np.zeros(T_MAX), "active": np.zeros(T_MAX), "crashed": np.zeros(T_MAX), "eps": []})
+def setting(text):
+    """A sweep's label: its collection noise as a number, or any other text."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def setting_name(s, short=False):
+    if isinstance(s, float):
+        return f"noise {s:g}" if short else f"collection noise {s:g}"
+    return s
+
+
 noises = []
 for item in args.sweeps:
-    noise, root = float(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
+    noise, root = setting(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
     for npz in root.glob(f"*/{args.name}"):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
@@ -123,7 +137,7 @@ def quad_fit(B):
 
 
 rows = []
-for key, g in sorted(agg.items()):
+for key, g in sorted(agg.items(), key=lambda kv: (noises.index(kv[0][0]), *kv[0][1:])):
     noise, method, w, budget = key
     F, d, eps, measured, model = curves(g)
     a, b = quad_fit(measured)
@@ -143,7 +157,8 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-widths = sorted({k[2] for k in agg}, reverse=True)
+# Widths every setting has.
+widths = sorted(set.intersection(*({k[2] for k in agg if k[0] == n} for n in noises)), reverse=True)
 SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "BC", "dagger": "DAgger"}
@@ -174,7 +189,7 @@ for r, noise in enumerate(noises):
         if r == 0:
             ax.set_title(f"width {w:g} m", fontsize=10)
         if c == 0:
-            ax.set_ylabel(f"collection noise {noise:g}")
+            ax.set_ylabel(setting_name(noise))
         if r == len(noises) - 1:
             ax.set_xlabel(f"steps since step {S}" if S else "step T")
 handles, labels = axes[0, 0].get_legend_handles_labels()

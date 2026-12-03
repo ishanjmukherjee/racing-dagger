@@ -16,7 +16,7 @@ each lap retraces the same track, so later laps test whether a car that
 survived one lap repeats it, not a longer horizon on new road.
 
 Usage:
-  uv run python scripts/horizon_exchange.py OUT_PREFIX NOISE=SWEEP_DIR [...] [--levels 0.8 0.9 0.95]
+  uv run python scripts/horizon_exchange.py OUT_PREFIX NOISE_OR_LABEL=SWEEP_DIR [...] [--levels 0.8 0.9 0.95]
 writes OUT_PREFIX.png, OUT_PREFIX.csv and, with four-lap files, OUT_PREFIX_laps.png and OUT_PREFIX_laps.csv.
 """
 
@@ -37,7 +37,7 @@ HORIZONS = [50, 100, 200, 300, 400, 500]
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
-parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
+parser.add_argument("sweeps", nargs="+", help="NOISE_OR_LABEL=SWEEP_DIR")
 parser.add_argument("--levels", type=float, nargs="+", default=[0.8, 0.9, 0.95])
 parser.add_argument("--boot", type=int, default=500)
 args = parser.parse_args()
@@ -45,9 +45,23 @@ args = parser.parse_args()
 # surv[(noise, method, width, budget)] -> list over seeds of survival at each horizon
 surv = defaultdict(list)
 laps = defaultdict(list)
+def setting(text):
+    """A sweep's label: its collection noise as a number, or any other text."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def setting_name(s, short=False):
+    if isinstance(s, float):
+        return f"noise {s:g}" if short else f"collection noise {s:g}"
+    return s
+
+
 noises = []
 for item in args.sweeps:
-    noise, root = float(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
+    noise, root = setting(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
     for npz in sorted(root.glob("*/disagreement.npz")):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
@@ -61,7 +75,8 @@ for item in args.sweeps:
             c4 = np.where(d4["crashed"], d4["crash_step"], np.iinfo(np.int64).max)
             laps[key].append([float(np.mean(c4 >= k * d4["lap_steps"])) for k in (1, 2, 3, 4)])
 surv = {k: np.array(v) for k, v in surv.items()}
-widths = sorted({k[2] for k in surv}, reverse=True)
+# Widths every setting has.
+widths = sorted(set.intersection(*({k[2] for k in surv if k[0] == n} for n in noises)), reverse=True)
 rng = np.random.default_rng(0)
 
 
@@ -169,7 +184,7 @@ for r, noise in enumerate(noises):
         if r == 0:
             ax.set_title(f"{level:.0%} of cars survive to step T", fontsize=10)
         if c == 0:
-            ax.set_ylabel(f"noise {noise:g}: R (BC / DAgger labels)")
+            ax.set_ylabel(f"{setting_name(noise, True)}: R (BC / DAgger labels)")
         if r == len(noises) - 1:
             ax.set_xlabel("horizon T (steps of 0.5 m)")
 handles, labels_ = axes[0, 0].get_legend_handles_labels()
@@ -183,7 +198,7 @@ print(f"wrote {args.out_prefix.with_suffix('.png')} and {args.out_prefix.with_su
 
 if laps:
     lap_rows = []
-    for key, v in sorted(laps.items()):
+    for key, v in sorted(laps.items(), key=lambda kv: (noises.index(kv[0][0]), *kv[0][1:])):
         v = np.array(v)
         noise, method, w, b = key
         lap_rows.append({"noise": noise, "method": method, "width": w, "budget": b, "seeds": len(v),
@@ -210,12 +225,14 @@ if laps:
             if r == 0:
                 ax.set_title(f"width {w:g} m", fontsize=10)
             if c == 0:
-                ax.set_ylabel(f"noise {noise:g}: crash-free")
+                ax.set_ylabel(f"{setting_name(noise, True)}: crash-free")
             if r == len(noises) - 1:
                 ax.set_xlabel("labels")
     handles, labels_ = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels_, loc="lower center", ncol=4, fontsize=8, frameon=False)
-    fig.suptitle("Crash-free after one lap (thin) and four laps (thick), seeds 0-4, noise-free evaluation.\n"
+    n_seeds = sorted({x["seeds"] for x in lap_rows})
+    seeds = f"{n_seeds[0]}" if len(n_seeds) == 1 else f"{n_seeds[0]}-{n_seeds[-1]}"
+    fig.suptitle(f"Crash-free after one lap (thin) and four laps (thick), {seeds} seeds per point, noise-free evaluation.\n"
                  "Each lap retraces the same track, so the gap is how often a car that finished a lap fails to "
                  "repeat it.", fontsize=10)
     fig.tight_layout(rect=(0, 0.06, 1, 0.93))

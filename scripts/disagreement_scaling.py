@@ -35,7 +35,7 @@ fourth lap, and the step windows scale with the number of laps (fit up to
 steps, so every car is still within its laps up to step 2000.
 
 Usage:
-  uv run python scripts/disagreement_scaling.py OUT_PREFIX NOISE=SWEEP_DIR [...] [--figure-budget 10000]
+  uv run python scripts/disagreement_scaling.py OUT_PREFIX NOISE_OR_LABEL=SWEEP_DIR [...] [--figure-budget 10000]
       [--name disagreement.npz] [--laps 1]
 writes OUT_PREFIX.png, OUT_PREFIX_crash_penalty.png and OUT_PREFIX.csv.
 """
@@ -58,7 +58,7 @@ MAX_DISAGREEMENT = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
-parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
+parser.add_argument("sweeps", nargs="+", help="NOISE_OR_LABEL=SWEEP_DIR")
 parser.add_argument("--figure-budget", type=int, default=10000)
 parser.add_argument("--name", default="disagreement.npz")
 parser.add_argument("--laps", type=int, default=1)
@@ -66,9 +66,23 @@ args = parser.parse_args()
 T_HI, T_MAX = 500 * args.laps, 900 * args.laps
 
 agg = defaultdict(lambda: {"err": np.zeros(T_MAX), "active": np.zeros(T_MAX), "crashed": np.zeros(T_MAX), "eps": []})
+def setting(text):
+    """A sweep's label: its collection noise as a number, or any other text."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def setting_name(s, short=False):
+    if isinstance(s, float):
+        return f"noise {s:g}" if short else f"collection noise {s:g}"
+    return s
+
+
 noises = []
 for item in args.sweeps:
-    noise, root = float(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
+    noise, root = setting(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
     for npz in root.glob(f"*/{args.name}"):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
@@ -107,7 +121,7 @@ def fit(B):
 
 
 rows = []
-for (noise, method, w, b), g in sorted(agg.items()):
+for (noise, method, w, b), g in sorted(agg.items(), key=lambda kv: (noises.index(kv[0][0]), *kv[0][1:])):
     eps = float(np.mean(g["eps"]))
     for penalty in (False, True):
         B = cumulative(g, penalty)
@@ -125,7 +139,8 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-widths = sorted({k[2] for k in agg}, reverse=True)
+# Widths every setting has.
+widths = sorted(set.intersection(*({k[2] for k in agg if k[0] == n} for n in noises)), reverse=True)
 SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "BC", "dagger": "DAgger"}
@@ -162,7 +177,7 @@ for penalty in (False, True):
             if r == 0:
                 ax.set_title(f"width {w:g} m", fontsize=10)
             if c == 0:
-                ax.set_ylabel(f"collection noise {noise:g}")
+                ax.set_ylabel(setting_name(noise))
             if r == len(noises) - 1:
                 ax.set_xlabel(f"steps since step {T0}")
     version = (f"crashed cars charged the maximum disagreement (4) for the rest of their {args.laps if args.laps > 1 else ''} lap{'s' if args.laps > 1 else ''}".replace("  ", " ")

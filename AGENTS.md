@@ -20,7 +20,7 @@ Committed sweeps, all with 200-step collection rollouts (`--horizon 200`) unless
 |---|---|
 | `outputs/sweep_h200` | nothing (noise 0); 25 BC and 5 DAgger seeds |
 | `outputs/sweep_h200_noise<n>` | collection steering noise `n` (0.05-0.15 are smaller pilots) |
-| `outputs/sweep_h200_nosteer`, `_nosteer_noise0.002` | no wheel angle in the observation |
+| `outputs/sweep_h200_nosteer`, `_nosteer_noise0.002` | no wheel angle in the observation; 10 BC and 10 DAgger seeds, with one- and four-lap re-drives |
 | `outputs/sweep_h200_steerjitter<j>` | Gaussian noise `j` added to the wheel-angle input during training only (BC) |
 | `outputs/sweep_h200_jitter<j>` | Gaussian noise `j` added to every input during training only (BC) |
 | `outputs/sweep_h200_starts` | collection starts up to 0.3 m and 0.1 rad off the centerline (BC) |
@@ -34,6 +34,9 @@ Analysis scripts beyond `analyze_sweep.py`:
 - `scripts/horizon_exchange.py`: R when performance is survival to step T rather than one lap.
 - `scripts/expert_noise_footprint.py`: what small noise changes in expert data (error of copying the wheel angle; distance from the noise-free path).
 - `scripts/mechanism_summary.py`: BC across the observation, jitter and start settings above.
+- `scripts/probe_settings.py`: static steering probe (car off-center or off-angle on straights, wheels straight) across settings.
+- `scripts/probe_dynamics.py`: how much each policy copies the wheel-angle input, recovery after the wheel is turned, and offsets on its own laps.
+- `horizon_exchange.py`, `disagreement_scaling.py` and `crash_model.py` take any text label in place of a noise level, e.g. `"no wheel angle=outputs/sweep_h200_nosteer"`, and use only widths every setting has.
 
 ## Implementation
 

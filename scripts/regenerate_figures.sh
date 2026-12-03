@@ -116,3 +116,19 @@ $PY scripts/mechanism_summary.py $O/mechanism/bc_settings \
     "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01" \
     "all-input jitter 0.002=$O/sweep_h200_jitter0.002" "all-input jitter 0.01=$O/sweep_h200_jitter0.01" \
     "offset starts=$O/sweep_h200_starts"
+for w in 2 3; do
+  $PY scripts/probe_settings.py $O/mechanism/steer_probe_w$w --width $w \
+      "noise 0=$O/sweep_h200" "noise 0.002=$O/sweep_h200_noise0.002" "noise 0.2=$O/sweep_h200_noise0.2" \
+      "no wheel angle=$O/sweep_h200_nosteer" "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01" \
+      "offset starts=$O/sweep_h200_starts"
+done
+for w in 2 3; do
+  $PY scripts/probe_dynamics.py $O/mechanism/dynamics_w$w --width $w \
+      "noise 0=$O/sweep_h200" "noise 0.0005=$O/sweep_h200_noise0.0005" "noise 0.002=$O/sweep_h200_noise0.002" \
+      "noise 0.005=$O/sweep_h200_noise0.005" "noise 0.2=$O/sweep_h200_noise0.2" \
+      "no wheel angle=$O/sweep_h200_nosteer" "wheel-angle jitter 0.01=$O/sweep_h200_steerjitter0.01"
+done
+wheel=("noise 0=$O/sweep_h200" "no wheel angle=$O/sweep_h200_nosteer")
+$PY scripts/horizon_exchange.py $O/mechanism/horizon_exchange "${wheel[@]}"
+$PY scripts/disagreement_scaling.py $O/mechanism/scaling_4laps "${wheel[@]}" --name disagreement_4laps.npz --laps 4
+$PY scripts/crash_model.py $O/mechanism/crash_model_4laps "${wheel[@]}" --name disagreement_4laps.npz --laps 4
