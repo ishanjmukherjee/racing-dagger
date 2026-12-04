@@ -12,8 +12,9 @@ directory that holds each analysis directory. Where both methods already
 clear a level at the smallest budget no exchange rate exists, and this
 figure shows what noise does there.
 
-A second row plots the same against how far the expert's own data reaches
-from the centerline at that noise: the 95th percentile of the sideways
+Another figure (OUT with ``_reach`` added) plots R against how far the
+expert's own data reaches from the centerline at that noise: the 95th
+percentile of the sideways
 offset in the expert's labeled states, as a fraction of the distance from
 centerline to edge. The same noise moves the car much further, relative to
 the track, on a narrow track than on a wide one, so this lines up widths by
@@ -84,12 +85,11 @@ RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b", "#0a2a
 color = {w: RAMP[i] for i, w in enumerate(widths)}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(2, len(LEVELS), figsize=(6.2 * len(LEVELS), 8.4), sharey=True, facecolor=SURFACE)
-
 rows = []
-for col, level in enumerate(LEVELS):
-    for row, xkind in enumerate(("noise", "reach")):
-        ax = axes[row, col]
+for xkind in ("noise", "reach"):
+    fig, axes = plt.subplots(1, len(LEVELS), figsize=(6.2 * len(LEVELS), 4.4), sharey=True, facecolor=SURFACE)
+    for col, level in enumerate(LEVELS):
+        ax = axes[col]
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
         ax.spines[["top", "right"]].set_visible(False)
@@ -105,7 +105,7 @@ for col, level in enumerate(LEVELS):
                 xs.append(n if xkind == "noise" else reach[(w, n)])
                 ys.append(R)
                 kinds.append(kind)
-                if row == 0:
+                if xkind == "noise":
                     rows.append((level, w, n, R, kind))
             xs, ys, kinds = np.array(xs), np.array(ys), np.array(kinds)
             if not len(xs):
@@ -115,19 +115,21 @@ for col, level in enumerate(LEVELS):
             ax.scatter(xs[exact], ys[exact], s=36, color=color[w], edgecolor=SURFACE, lw=1, zorder=4)
             ax.scatter(xs[~exact], ys[~exact], s=36, color=SURFACE, edgecolor=color[w], lw=1.6, zorder=4)
         ax.set_yscale("log")
+        ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
         if xkind == "noise":
             noise_axis(ax)
             ax.set_xlabel("steering noise while collecting (std, fraction of full lock; symlog)")
-            ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
         else:
             ax.set_xlabel("expert data's reach: 95th pct sideways offset / half-width")
         if col == 0:
             ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-axes[0, -1].legend(fontsize=8, frameon=False, loc="upper right")
-fig.suptitle(f"Exchange rate vs. collection noise ({horizon}-step rollouts; evaluation noise-free). "
-             "Open markers are lower bounds.", fontsize=10)
-fig.tight_layout()
-fig.savefig(out, dpi=140, facecolor=SURFACE)
+    axes[-1].legend(fontsize=8, frameon=False, loc="upper right")
+    what = "collection noise" if xkind == "noise" else "how far the expert's data reaches from the centerline"
+    fig.suptitle(f"Exchange rate vs. {what} ({horizon}-step rollouts; evaluation noise-free). "
+                 "Open markers are lower bounds.", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(out if xkind == "noise" else out.with_name(out.stem + "_reach.png"), dpi=140, facecolor=SURFACE)
+    plt.close(fig)
 
 # Companion figure: mean crash-free rate at small budgets against noise.
 sweep_dirs = {float(a.split("=")[0]): Path(a.split("=")[1]).parent for a in sys.argv[3:]}

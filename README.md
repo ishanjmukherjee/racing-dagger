@@ -16,6 +16,8 @@ A kinematic bicycle drives at 10 m/s on random closed tracks 2-8 m wide. A pure-
 
 ![Exchange rate against collection noise](outputs/noise_summary.png)
 
+R against how far the expert's data reaches from the centerline: [`noise_summary_reach.png`](outputs/noise_summary_reach.png).
+
 **3. Error compounding looks linear or quadratic depending on how crashes are counted.** Over four laps, cumulative disagreement grows about linearly in T for both methods (exponent 0.7-1.15) counting only cars still driving. Charging a crashed car the maximum loss for the rest of the drive, BC grows as T^1.5-1.8. The quadratic term is almost entirely crashes (it matches L·h·T²/2 for crash rate h to within 7-18%) and is 25-130x larger for BC; DAgger's rare crashes make it superlinear too on narrow tracks.
 
 ![Disagreement growth over four laps, crashes charged](outputs/disagreement_time_4laps/scaling_crash_penalty.png)
