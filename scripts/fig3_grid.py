@@ -1,4 +1,4 @@
-"""Figure 3 for several collection-noise levels in one grid: imitation error against labels.
+"""The imitation-error figure for several collection-noise levels in one grid, against labels.
 
 Rows are noise levels, columns are track widths. Each panel shows, per method,
 two measures of disagreement with the expert (mean squared difference between
@@ -99,7 +99,7 @@ for r, noise in enumerate(noises):
             ax.set_xlabel("expert labels")
 handles, labels = axes[0, 0].get_legend_handles_labels()
 fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=8, frameon=False)
-fig.suptitle("Figure 3 across collection noise: disagreement with the expert, geometric mean over seeds "
+fig.suptitle("Imitation error across collection noise: disagreement with the expert, geometric mean over seeds "
              "(25 BC, 5 DAgger).\nEvaluation is noise-free. BC's held-out states are expert states; "
              "DAgger's mix expert and learner states.", fontsize=10)
 fig.tight_layout(rect=(0, 0.03, 1, 0.965))

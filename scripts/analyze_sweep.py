@@ -279,7 +279,7 @@ ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
 ax.legend(handles=width_handles + [Line2D([], [], ls="", label=" ")] + kind_handles, fontsize=8, frameon=False,
           loc="upper left", bbox_to_anchor=(1.01, 1.0))
-ax.set_title("Figure 2. Labels BC needs per DAgger label to reach the same crash-free rate.\n"
+ax.set_title("Labels BC needs per DAgger label to reach the same crash-free rate.\n"
              "Bands: 10th-90th percentile over seed bootstraps." + TAG, fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE, bbox_inches="tight")
@@ -304,7 +304,7 @@ for a in axes[::3]:
     a.set_ylabel("imitation error (mean squared steering)")
 h, l = axes[-1].get_legend_handles_labels()
 fig.legend(h, l, loc="lower center", ncol=2, fontsize=8, frameon=False)
-fig.suptitle("Figure 3. Imitation error, geometric mean over seeds. "
+fig.suptitle("Imitation error, geometric mean over seeds. "
              "BC's held-out states are expert states; DAgger's mix expert and learner states." + TAG, fontsize=10)
 fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(out / "fig3_imitation_error.png", dpi=140, facecolor=SURFACE)
