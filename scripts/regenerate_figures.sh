@@ -62,6 +62,7 @@ noise_args=(); analysis_args=()
 for n in $NOISES; do d=$(sweep_dir $n); noise_args+=("$n=$d"); analysis_args+=("$n=$d/analysis"); done
 $PY scripts/noise_summary.py $O/noise_summary.png 200 "${analysis_args[@]}"
 $PY scripts/fig3_grid.py $O/fig3_all_noise.png "${noise_args[@]}"
+$PY scripts/performance_grid.py $O/performance_all_noise.png "${noise_args[@]}"
 $PY scripts/crash_timing.py $O/crash_timing_noise0_0.2.png "noise 0=$O/sweep_h200" "noise 0.2=$O/sweep_h200_noise0.2"
 
 # Disagreement with the expert along the drive (needs disagreement.npz).
