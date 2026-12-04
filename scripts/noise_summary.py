@@ -37,6 +37,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker
+from matplotlib.lines import Line2D
 import numpy as np
 import torch
 
@@ -124,10 +125,14 @@ for xkind in ("noise", "reach"):
                           else "expert data's reach: 95th pct sideways offset / half-width")
         if col % 2 == 0:
             ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-    axes[-1].legend(fontsize=8, frameon=False, loc="upper right")
+    handles, _ = axes[-1].get_legend_handles_labels()
+    handles += [Line2D([], [], ls="", marker="o", ms=6, color=MUTED, mec=SURFACE, label="measured"),
+                Line2D([], [], ls="", marker="o", ms=6, mfc=SURFACE, mec=MUTED, mew=1.6,
+                       label="lower bound: BC never reaches\nthe level, or DAgger reaches it\nat its smallest budget")]
+    axes[-1].legend(handles=handles, fontsize=8, frameon=False, loc="upper right")
     what = "collection noise" if xkind == "noise" else "how far the expert's data reaches from the centerline"
-    fig.suptitle(f"Exchange rate vs. {what} ({horizon}-step rollouts; evaluation noise-free). "
-                 "Open markers are lower bounds.", fontsize=10)
+    fig.suptitle(f"Exchange rate vs. {what} ({horizon}-step rollouts; evaluation noise-free)",
+                 fontsize=10)
     fig.tight_layout()
     fig.savefig(out if xkind == "noise" else out.with_name(out.stem + "_reach.png"), dpi=140, facecolor=SURFACE)
     plt.close(fig)
