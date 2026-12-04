@@ -169,4 +169,5 @@ uv run python scripts/analyze_sweep.py outputs/sweep_bc_dagger outputs/sweep_bc_
 
 - `scripts/probe_steering.py` places cars off-center or off-angle on straight stretches of the 2 m test tracks and compares trained policies' steering with the expert's. Behavior cloning corrects heading errors like the expert but barely responds to sideways offsets, because expert data at zero noise never leaves the centerline; DAgger responds almost like the expert.
 - `scripts/bc_length_vs_data.py` trains behavior cloning on 3k and 100k labels at 2 m for fixed lengths of 10k, 30k and 100k steps. At equal length up to 30k steps more labels drive better; 100k labels trained for 100k steps collapses.
+- `scripts/plot_pure_pursuit.py` draws how the expert steers: one decision with its lookahead point and circle, recoveries from off-center starts, and a full lap colored by command.
 - `scripts/compare_recipes.py` compares two sweeps, such as choosing checkpoints by validation error against choosing them by driving.

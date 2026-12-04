@@ -104,6 +104,7 @@ $PY scripts/probe_steering.py $O/sweep_bc_dagger $O/investigation/steer_probe.pn
 $PY scripts/plot_expert_data.py $O/investigation/expert_data.png
 $PY scripts/plot_expert_data.py $O/investigation/expert_data.png --shared-axes
 $PY scripts/plot_expert_examples.py $O/investigation/expert_examples.png
+$PY scripts/plot_pure_pursuit.py $O/investigation/pure_pursuit.png
 echo "regenerated all figures"
 
 mkdir -p $O/mechanism
