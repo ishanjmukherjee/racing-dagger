@@ -43,7 +43,7 @@ import torch
 from racing_dagger.car import CarConfig
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
 
-LEVELS = (0.9, 0.95)
+LEVELS = (0.8, 0.85, 0.9, 0.95)
 # Noise levels span 0.0005 to 0.7 plus 0, so noise axes are linear below
 # LINTHRESH and logarithmic above it.
 LINTHRESH = 0.0005
@@ -68,7 +68,7 @@ def expert_reach(width: float, noise: float, horizon: int, n_cars: int = 2000) -
 
 def noise_axis(ax):
     ax.set_xscale("symlog", linthresh=LINTHRESH, linscale=0.5)
-    ax.set_xlim(-LINTHRESH / 4, None)
+    ax.set_xlim(-LINTHRESH / 4, max(noises) * 1.25)
     ax.set_xticks([0, 1e-3, 1e-2, 1e-1], ["0", "0.001", "0.01", "0.1"])
     ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
 
@@ -87,7 +87,8 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor":
                      "xtick.color": MUTED, "ytick.color": MUTED})
 rows = []
 for xkind in ("noise", "reach"):
-    fig, axes = plt.subplots(1, len(LEVELS), figsize=(6.2 * len(LEVELS), 4.4), sharey=True, facecolor=SURFACE)
+    fig, axes = plt.subplots(2, 2, figsize=(12.4, 8.4), sharex=True, sharey=True, facecolor=SURFACE)
+    axes = axes.ravel()
     for col, level in enumerate(LEVELS):
         ax = axes[col]
         ax.set_facecolor(SURFACE)
@@ -118,10 +119,10 @@ for xkind in ("noise", "reach"):
         ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
         if xkind == "noise":
             noise_axis(ax)
-            ax.set_xlabel("steering noise while collecting (std, fraction of full lock; symlog)")
-        else:
-            ax.set_xlabel("expert data's reach: 95th pct sideways offset / half-width")
-        if col == 0:
+        if col >= 2:
+            ax.set_xlabel("steering noise while collecting (std, fraction of full lock; symlog)" if xkind == "noise"
+                          else "expert data's reach: 95th pct sideways offset / half-width")
+        if col % 2 == 0:
             ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
     axes[-1].legend(fontsize=8, frameon=False, loc="upper right")
     what = "collection noise" if xkind == "noise" else "how far the expert's data reaches from the centerline"
