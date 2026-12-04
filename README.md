@@ -24,6 +24,8 @@ R against how far the expert's data reaches from the centerline: [`noise_summary
 
 The same counting only cars still driving: [`scaling.png`](outputs/disagreement_time_4laps/scaling.png).
 
+The figure above is at 10k labels; [across budgets of 1k-100k](outputs/disagreement_time_4laps/exponent_vs_labels.png), the exponent is about 1 once a method stops crashing and 1.5-2 while it still crashes, so at noise 0 DAgger falls to about 1 by roughly 17k labels while BC on 2-3 m tracks stays at 1.5-2, and at noise 0.2 the two methods track each other.
+
 **4. Most of the gap comes from BC copying the wheel angle.** Without noise, the observed wheel angle is the expert's previous command, and copying it matches the label about as well as BC's held-out error. BC leans on it (command slope 0.8-0.9 against that input, where 1 is pure copying), so its steering errors persist from step to step. Its error on its own states is 65-420x its held-out error, and placed off-center on a straight it barely steers back.
 
 | BC, 10k labels, crash-free % | 3 m | 2.5 m | 2 m |

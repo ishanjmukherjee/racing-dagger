@@ -93,6 +93,7 @@ four=(--name disagreement_4laps.npz --laps 4)
 $PY scripts/disagreement_scaling.py $d4/scaling "${two[@]}" "${four[@]}"
 $PY scripts/crash_model.py $d4/crash_model "${two[@]}" "${four[@]}"
 $PY scripts/crash_model.py $d4/crash_model_from_step20 "${two[@]}" "${four[@]}" --start-step 20
+$PY scripts/exponent_vs_labels.py $d4/scaling.csv $d4/exponent_vs_labels.png
 # Exchange rate against horizon: policies scored by survival to step T (and,
 # with disagreement_4laps.npz files, crash-free over 1-4 laps).
 mkdir -p $O/horizon
