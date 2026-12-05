@@ -30,6 +30,7 @@ Analysis scripts beyond `analyze_sweep.py`:
 
 - `scripts/noise_summary.py`: R against collection noise for every width and level.
 - `scripts/performance_grid.py`: crash-free rate against labels, one row per collection noise level and one column per width, optionally with 10th-90th percentile bands across seeds.
+- `scripts/isotonic_grid.py`: the isotonic fit the exchange rate is read from against the raw mean crash-free rate, in the same grid.
 - `scripts/reeval_disagreement.py`: re-drives saved policies with the expert labelling every step and stores per-step disagreement (`disagreement.npz`, or `--laps 4 --name disagreement_4laps.npz`).
 - `scripts/disagreement_scaling.py`, `scripts/crash_model.py`: fit how cumulative disagreement grows with time T, counting only cars still driving or charging crashed cars the maximum loss (4 per step) for the rest of the drive, and split the crash-penalty fit B = aT + bT² into the crash term L·h·T²/2 and the rest.
 - `scripts/exponent_vs_labels.py`: the fitted exponent (crashed cars charged) against label budget, from `disagreement_scaling.py`'s CSV.
