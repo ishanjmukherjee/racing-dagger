@@ -53,6 +53,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, SURFACE
+
 T0 = 20
 MAX_DISAGREEMENT = 4.0
 
@@ -141,23 +144,38 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
 
 # Widths every setting has.
 widths = sorted(set.intersection(*({k[2] for k in agg if k[0] == n} for n in noises)), reverse=True)
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "BC", "dagger": "DAgger"}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
+plotstyle.setup()
 u = np.arange(1, T_MAX - T0 + 1)
 laps_tag = f"{args.laps}-lap drives. " if args.laps > 1 else ""
+# Each setting is a block of panels, one per width, at most three to a row.
+ncols = min(3, len(widths))
+nrows = -(-len(widths) // ncols)
 for penalty in (False, True):
-    fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.0 * len(widths), 2.9 * len(noises)),
-                             sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
-    for r, noise in enumerate(noises):
-        for c, w in enumerate(widths):
-            ax = axes[r, c]
+    fig = plt.figure(figsize=(plotstyle.WIDTH, 1.6 + (2.25 * nrows + 0.5) * len(noises)), facecolor=SURFACE,
+                     layout="constrained")
+    blocks = fig.subfigures(len(noises), 1, squeeze=False)[:, 0]
+    first = None
+    for noise, block in zip(noises, blocks):
+        block.set_facecolor("none")
+        block.suptitle(setting_name(noise), fontsize=plotstyle.FONT, fontweight="bold")
+        grid = block.subplots(nrows, ncols, squeeze=False)
+        for i, ax in enumerate(grid.flat):
+            if i >= len(widths):
+                ax.axis("off")
+                continue
+            w = widths[i]
+            if first is None:
+                first = ax
+            else:
+                ax.sharex(first)
+                ax.sharey(first)
             ax.set_facecolor(SURFACE)
             ax.grid(True, color=GRID, lw=0.8, which="major")
             ax.spines[["top", "right"]].set_visible(False)
             ax.axvspan(5, T_HI - T0, color=GRID, alpha=0.35, lw=0)
+            fitted = []
             for method in ("bc", "dagger"):
                 g = agg.get((noise, method, w, args.figure_budget))
                 if not g:
@@ -166,28 +184,34 @@ for penalty in (False, True):
                 k, _ = fit(B)
                 eps = float(np.mean(g["eps"]))
                 col = COLOR[method]
-                ax.plot(u, after_t0(B), color=col, lw=2, label=f"{NAME[method]} measured (k = {k:.2f})")
+                ax.plot(u, after_t0(B), color=col, lw=2, label=f"{NAME[method]} measured (k in each panel)")
                 ax.plot(u, eps * u, color=col, lw=1, ls=(0, (4, 3)), label=f"{NAME[method]}: T x epsilon")
                 if method == "bc":
                     ax.plot(u, eps * u**2, color=col, lw=1, ls=(0, (1, 2)), label="BC: T^2 x epsilon")
+                fitted.append((f"{NAME[method]} k = {k:.2f}", col))
+            # The fitted slopes of this panel, one line per method in its color.
+            for j, (text, col) in enumerate(fitted):
+                ax.text(0.04, 0.97 - 0.15 * j, text, transform=ax.transAxes, ha="left", va="top", color=col,
+                        fontsize=plotstyle.SMALL)
             ax.set_xscale("log")
             ax.set_yscale("log")
             ax.set_xlim(1, T_MAX - T0)
-            ax.legend(fontsize=6.5, frameon=False, loc="upper left")
-            if r == 0:
-                ax.set_title(f"width {w:g} m", fontsize=10)
-            if c == 0:
-                ax.set_ylabel(setting_name(noise))
-            if r == len(noises) - 1:
+            ax.set_title(f"width {w:g} m")
+            # Tick labels and x label only where no panel of the block sits below.
+            bottom = i + ncols >= len(widths)
+            ax.tick_params(labelbottom=bottom, labelleft=i % ncols == 0)
+            if bottom:
                 ax.set_xlabel(f"steps since step {T0}")
     version = (f"crashed cars charged the maximum disagreement (4) for the rest of their {args.laps if args.laps > 1 else ''} lap{'s' if args.laps > 1 else ''}".replace("  ", " ")
                if penalty else "averaged over cars still driving; crashed cars drop out")
-    fig.suptitle(f"{laps_tag}Disagreement added after step {T0}, log-log, {args.figure_budget // 1000}k labels; {version}.\n"
-                 f"k is the fitted slope over the shaded range, up to step {T_HI} (1 = linear, 2 = quadratic). "
-                 "Dashed: T x epsilon; dotted: T^2 x epsilon, from each method's held-out error epsilon.",
-                 fontsize=10)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.suptitle(plotstyle.wrap(
+        f"{laps_tag}Disagreement added after step {T0}, log-log, {args.figure_budget // 1000}k labels; {version}.\n"
+        f"k is the fitted slope over the shaded range, up to step {T_HI} (1 = linear, 2 = quadratic). "
+        "Dashed: T x epsilon; dotted: T^2 x epsilon, from each method's held-out error epsilon."))
+    handles, labels = first.get_legend_handles_labels()
+    plotstyle.legend_below(fig, handles, labels, ncol=2)
     out = args.out_prefix.with_name(args.out_prefix.name + ("_crash_penalty" if penalty else "") + ".png")
-    fig.savefig(out, dpi=140, facecolor=SURFACE)
+    plotstyle.save(fig, out)
+    plt.close(fig)
     print(f"wrote {out}")
 print(f"wrote {args.out_prefix.with_suffix('.csv')}")

@@ -59,6 +59,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import nnls
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, SURFACE
+
 L = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -159,16 +162,30 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
 
 # Widths every setting has.
 widths = sorted(set.intersection(*({k[2] for k in agg if k[0] == n} for n in noises)), reverse=True)
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "BC", "dagger": "DAgger"}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.0 * len(widths), 2.9 * len(noises)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
-for r, noise in enumerate(noises):
-    for c, w in enumerate(widths):
-        ax = axes[r, c]
+plotstyle.setup()
+# Each setting is a block of panels, one per width, at most three to a row.
+ncols = min(3, len(widths))
+nrows = -(-len(widths) // ncols)
+fig = plt.figure(figsize=(plotstyle.WIDTH, 1.6 + (2.25 * nrows + 0.5) * len(noises)), facecolor=SURFACE,
+                 layout="constrained")
+blocks = fig.subfigures(len(noises), 1, squeeze=False)[:, 0]
+first = None
+for noise, block in zip(noises, blocks):
+    block.set_facecolor("none")
+    block.suptitle(setting_name(noise), fontsize=plotstyle.FONT, fontweight="bold")
+    grid = block.subplots(nrows, ncols, squeeze=False)
+    for i, ax in enumerate(grid.flat):
+        if i >= len(widths):
+            ax.axis("off")
+            continue
+        w = widths[i]
+        if first is None:
+            first = ax
+        else:
+            ax.sharex(first)
+            ax.sharey(first)
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
         ax.spines[["top", "right"]].set_visible(False)
@@ -186,19 +203,20 @@ for r, noise in enumerate(noises):
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlim(1, T_MAX - S)
-        if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(setting_name(noise))
-        if r == len(noises) - 1:
+        ax.set_title(f"width {w:g} m")
+        # Tick labels and x label only where no panel of the block sits below.
+        bottom = i + ncols >= len(widths)
+        ax.tick_params(labelbottom=bottom, labelleft=i % ncols == 0)
+        if bottom:
             ax.set_xlabel(f"steps since step {S}" if S else "step T")
-handles, labels = axes[0, 0].get_legend_handles_labels()
-fig.legend(handles, labels, loc="lower center", ncol=6, fontsize=8, frameon=False)
 start = (f"Disagreement added after step {S}; cars that crashed in their first {S} steps left out"
          if S else "Disagreement summed to step T")
-fig.suptitle(f"{args.laps}-lap drives. " * (args.laps > 1) + f"{start}; crashed cars charged 4 per step; {args.figure_budget // 1000}k labels.\n"
-             "Dashed: the theory's accounting, driving cars at held-out error epsilon and crashed cars at 4, using the "
-             f"measured crash curve. Dotted: aT + bT^2 fitted up to step {T_HI}.", fontsize=10)
-fig.tight_layout(rect=(0, 0.05, 1, 0.94))
-fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+fig.suptitle(plotstyle.wrap(
+    f"{args.laps}-lap drives. " * (args.laps > 1) + f"{start}; crashed cars charged 4 per step; {args.figure_budget // 1000}k labels.\n"
+    "Dashed: the theory's accounting, driving cars at held-out error epsilon and crashed cars at 4, using the "
+    f"measured crash curve. Dotted: aT + bT^2 fitted up to step {T_HI}."))
+handles, labels = first.get_legend_handles_labels()
+plotstyle.legend_below(fig, handles, labels, ncol=2)
+plotstyle.save(fig, args.out_prefix.with_suffix(".png"))
+plt.close(fig)
 print(f"wrote {args.out_prefix.with_suffix('.png')} and {args.out_prefix.with_suffix('.csv')}")
