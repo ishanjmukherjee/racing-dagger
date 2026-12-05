@@ -55,9 +55,10 @@ COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 SHIFT = {"bc": 0.96, "dagger": 1.04}
 plotstyle.setup()
-ncols = min(2, len(widths))
+# Three panels a row, but four as 2 x 2 rather than 3 + 1.
+ncols = 2 if len(widths) == 4 else min(3, len(widths))
 nrows = -(-len(widths) // ncols)
-fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 1.6 + 2.55 * nrows), sharey=True, squeeze=False,
+fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 1.6 + 3.0 * nrows), sharey=True, squeeze=False,
                          facecolor=SURFACE, layout="constrained")
 axes = list(grid.flat)
 for ax in axes[len(widths):]:
@@ -87,12 +88,12 @@ for ax, w in zip(axes, widths):
     ax.minorticks_off()
     ax.set_ylim(-4, 106)
     ax.set_title(f"track width {w:g} m")
-    ax.set_xlabel("expert labels" if ax in axes[-ncols:] else "")
+    ax.set_xlabel("expert labels" if axes.index(ax) + ncols >= len(widths) else "")
 fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
 handles, labels = axes[0].get_legend_handles_labels()
 handles += [plt.Line2D([], [], ls="", marker="o", ms=4, color=MUTED, alpha=0.5)]
 labels += ["one seed"]
-fig.legend(handles, labels, loc="outside lower center", ncol=1, frameon=False)
+fig.legend(handles, labels, loc="outside lower center", ncol=3, frameon=False)
 fig.suptitle(plotstyle.wrap("Isotonic fit of mean crash-free rate, drawn straight on the log budget axis as the "
                             "analysis interpolates it" + tag))
 plotstyle.save(fig, out)

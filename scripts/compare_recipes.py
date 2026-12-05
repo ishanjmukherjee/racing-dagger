@@ -69,9 +69,10 @@ if all("val_best_step" in r["train"] for r in new[("bc", widths[0], budgets[0])]
                   f"val-best step {np.median([x['val_best_step'] for x in t]) / 1000:5.1f}k")
 
 plotstyle.setup()
-ncols = min(2, len(widths))
+# Three panels a row, but four as 2 x 2 rather than 3 + 1.
+ncols = 2 if len(widths) == 4 else min(3, len(widths))
 nrows = -(-len(widths) // ncols)
-fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 2.0 + 2.55 * nrows), sharey=True, squeeze=False,
+fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 2.0 + 3.0 * nrows), sharey=True, squeeze=False,
                          facecolor=SURFACE, layout="constrained")
 for ax in grid.flat[len(widths):]:
     ax.axis("off")
@@ -95,12 +96,12 @@ for ax, w in zip(axes, widths):
     ax.set_xticks(budgets, [f"{n // 1000}k" if n in {m * 10**k for m in (1, 3) for k in range(3, 7)} else ""
                             for n in budgets])
     ax.minorticks_off()
-    ax.set_xlabel("expert labels" if ax in axes[-ncols:] else "")
+    ax.set_xlabel("expert labels" if axes.index(ax) + ncols >= len(widths) else "")
     ax.set_title(f"track width {w:g} m")
     ax.set_ylim(-4, 106)
 fig.supylabel("crash-free laps on test tracks (%), mean of 5 seeds", fontsize=plotstyle.FONT, color=MUTED)
 h, l = axes[0].get_legend_handles_labels()
-fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.legend(h, l, loc="outside lower center", ncol=2, frameon=False)
 fig.suptitle(plotstyle.wrap(f"{old_name} (dashed) vs. {new_name} (solid)"))
 plotstyle.save(fig, out)
 print(f"\nwrote {out}")

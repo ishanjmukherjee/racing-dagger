@@ -12,7 +12,7 @@
 
 ## Figures
 
-Figures are read on phones, at the width of a text column (about 360 CSS px). Every plotting script calls `racing_dagger.plotstyle.setup()` and saves with `plotstyle.save()`: figures are `plotstyle.WIDTH` (6.4 in) wide with no text under 11.5 pt, so the smallest text shows at about 9 px. Grids have at most two or three panels per row, and legends and notes go above or below the panels. `save()` warns about text that would be small on a phone, overlaps other text or is cut off. `setup()` also pins the font, so figures don't depend on the machine's matplotlibrc.
+Figures are sized to be read on a desktop, at the width of a text column (about 740 CSS px on the website, a little more in a GitHub README); on a phone they are zoomed into. Every plotting script calls `racing_dagger.plotstyle.setup()` and saves with `plotstyle.save()`: figures are `plotstyle.WIDTH` (10 in) wide with no text under 13 pt, so the smallest text shows at about 13 px beside 16 px body text. Grids have at most three or four panels per row. `save()` warns about text that would be small on a desktop, overlaps other text or is cut off. `setup()` also pins the font, so figures don't depend on the machine's matplotlibrc.
 
 ## Reproducing figures
 

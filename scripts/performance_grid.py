@@ -55,7 +55,7 @@ widths = args.widths or sorted({k[1] for runs in data.values() for k in runs}, r
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 plotstyle.setup()
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 1.9 * len(noises) + 2.0),
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 2.25 * len(noises) + 1.6),
                          sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
 fig.get_layout_engine().set(w_pad=0.08)
 for r, noise in enumerate(noises):
@@ -77,7 +77,7 @@ for r, noise in enumerate(noises):
             ax.plot(budgets, mean, color=COLOR[method], lw=2, label=NAME[method])
             for b, y in zip(budgets, mean):
                 few = method == "dagger" and rounds.get((noise, method, w, b), 10) < 10
-                ax.plot(b, y, "o", ms=3.6, color=COLOR[method], mfc=SURFACE if few else COLOR[method], mew=1.1)
+                ax.plot(b, y, "o", ms=4.5, color=COLOR[method], mfc=SURFACE if few else COLOR[method], mew=1.1)
         ax.set_xscale("log")
         ax.set_ylim(-5, 105)
         ax.set_yticks(range(0, 101, 25))
@@ -96,7 +96,7 @@ handles.append(plt.Line2D([], [], color=COLOR["dagger"], lw=0, marker="o", ms=4,
 if args.bands:
     handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.15, lw=0, label="10th-90th percentile across seeds"))
 fig.supylabel("crash-free laps on test tracks (%), by collection noise", fontsize=plotstyle.FONT, color=MUTED)
-fig.legend(handles=handles, loc="outside lower center", ncol=1, frameon=False)
+fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
 fig.suptitle(plotstyle.wrap("Crash-free laps on test tracks vs. labels, mean over seeds, one row per collection "
                             "noise level\n(200-step rollouts; evaluation noise-free)"))
 out.parent.mkdir(parents=True, exist_ok=True)

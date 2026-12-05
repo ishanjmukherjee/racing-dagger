@@ -172,15 +172,20 @@ def label(n):
 
 
 def panels(n):
-    """A grid of up to two panels per row; returns the figure and a flat list of used axes."""
-    ncols = min(2, n)
+    """A grid of up to three panels per row; returns the figure and a flat list of used axes."""
+    ncols = min(3, n)
     nrows = -(-n // ncols)
-    fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 0.9 + 2.55 * nrows), sharey=True,
+    fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 1.4 + 3.0 * nrows), sharey=True,
                              squeeze=False, facecolor=SURFACE, layout="constrained")
     flat = list(grid.flat)
     for ax in flat[n:]:
         ax.axis("off")
     return fig, flat[:n]
+
+
+def bottom_of_column(axes, i):
+    """Whether no panel sits below panel i, so it carries the x label."""
+    return i + min(3, len(axes)) >= len(axes)
 
 
 def budget_axis(ax, bs):
@@ -217,21 +222,22 @@ for ax, w in zip(axes, WIDTHS):
     ax.set_title(f"track width {w:g} m")
     ax.set_ylim(-4, 106)
     budget_axis(ax, budgets(w))
-for a in axes[:-2]:
-    a.set_xlabel("")
+for i, a in enumerate(axes):
+    if not bottom_of_column(axes, i):
+        a.set_xlabel("")
 fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
 h, l = [], []
 for a in axes:
     for hh, ll in zip(*a.get_legend_handles_labels()):
         if ll not in l:
             h.append(hh); l.append(ll)
-fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.legend(h, l, loc="outside lower center", ncol=3, frameon=False)
 fig.suptitle(plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
 plotstyle.save(fig, out / "fig1_performance.png")
 plt.close(fig)
 
 # Figure 2: exchange rate vs. performance level.
-fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 7.6), facecolor=SURFACE, layout="constrained")
+fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 5.6), facecolor=SURFACE, layout="constrained")
 style(ax)
 ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
 from matplotlib.lines import Line2D
@@ -277,13 +283,9 @@ ax.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
 ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-# Widths in the first column, what the markers and the dashed line mean in the second.
-blank = Line2D([], [], ls="", label=" ")
-n_rows = max(len(width_handles), len(kind_handles))
-handles = (width_handles + [blank] * (n_rows - len(width_handles))
-           + kind_handles + [blank] * (n_rows - len(kind_handles)))
-fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
-ax.set_title(plotstyle.wrap("Labels BC needs per DAgger label to reach the same crash-free rate.\n"
+ax.legend(handles=width_handles + [Line2D([], [], ls="", label=" ")] + kind_handles, loc="upper left",
+          bbox_to_anchor=(1.02, 1), borderaxespad=0, frameon=False)
+fig.suptitle(plotstyle.wrap("Labels BC needs per DAgger label to reach the same crash-free rate.\n"
                             "Bands: 10th-90th percentile over seed bootstraps." + TAG))
 plotstyle.save(fig, out / "fig2_exchange_rate.png")
 plt.close(fig)
@@ -303,11 +305,12 @@ for ax, w in zip(axes, WIDTHS):
     ax.set_yscale("log")
     ax.set_title(f"track width {w:g} m")
     budget_axis(ax, budgets(w))
-for a in axes[:-2]:
-    a.set_xlabel("")
+for i, a in enumerate(axes):
+    if not bottom_of_column(axes, i):
+        a.set_xlabel("")
 fig.supylabel("imitation error (mean squared steering)", fontsize=plotstyle.FONT, color=MUTED)
 h, l = axes[-1].get_legend_handles_labels()
-fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.legend(h, l, loc="outside lower center", ncol=2, frameon=False)
 fig.suptitle(plotstyle.wrap("Imitation error, geometric mean over seeds. "
                             "BC's held-out states are expert states; DAgger's mix expert and learner states." + TAG))
 plotstyle.save(fig, out / "fig3_imitation_error.png")

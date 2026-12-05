@@ -1,16 +1,16 @@
-"""The shared look of every figure, sized to be read on a phone.
+"""The shared look of every figure, sized to be read comfortably on a desktop.
 
-On a phone a figure is shown at the width of the text column, about 360 CSS px.
-A figure W inches wide then shows text of s points at s * 360 / (72 * W) px, so
-figures are drawn WIDTH inches wide, with no text smaller than SMALL points:
-about 9 px on a phone. A panel grid therefore has at most two or three columns,
-and legends, notes and long titles go above or below the panels rather than
-beside them.
+The figures are shown at the width of a desktop text column: about 740 CSS px
+on the website, a little more in a GitHub README. A figure W inches wide shows
+text of s points at s * 740 / (72 * W) px, so figures are drawn WIDTH inches
+wide with no text smaller than SMALL points: about 13 px, beside 16 px body
+text. A panel grid has at most three or four panels per row. On a phone the
+same figure is about half that size, to be zoomed into.
 
 `setup()` sets matplotlib's defaults, including the font, so that a figure looks
 the same whatever matplotlibrc the machine has. `save()` writes a figure and
-warns about text that would be small on a phone, overlaps other text, or is cut
-off at the figure's edge.
+warns about text that would be small on a desktop, overlaps other text, or is
+cut off at the figure's edge.
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ import matplotlib.pyplot as plt
 
 SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 
-WIDTH = 6.4  # inches, the width of every figure
-DPI = 200
-SMALL = 11.5  # points: tick labels, legends, notes
-FONT = 12.5  # points: axis labels and panel titles
-TITLE = 13.5  # points: figure titles
+WIDTH = 10.0  # inches, the width of every figure
+DPI = 160
+SMALL = 13  # points: tick labels, legends, notes
+FONT = 14  # points: axis labels and panel titles
+TITLE = 15  # points: figure titles
 
-PHONE_PX = 360  # CSS px a figure is shown at on a phone
-MIN_PHONE_PX = 8.5  # warn below this text size on a phone
+COLUMN_PX = 740  # CSS px a figure is shown at on a desktop
+MIN_PX = 12.5  # warn below this text size on a desktop
 
 
 def setup() -> None:
@@ -60,14 +60,18 @@ def setup() -> None:
     })
 
 
-def wrap(text: str, width: int = 58) -> str:
+def wrap(text: str, width: int = 95) -> str:
     """Wrap each line of a title or note to about `width` characters, the most a WIDTH-wide figure fits."""
-    return "\n".join(textwrap.fill(line, width) if line else "" for line in text.split("\n"))
+    return "\n".join(textwrap.fill(line, width, break_on_hyphens=False) if line else "" for line in text.split("\n"))
 
 
-def phone_px(points: float, width_in: float = WIDTH) -> float:
-    """CSS px that text of `points` shows at on a phone, in a figure `width_in` inches wide."""
-    return points * PHONE_PX / (72 * width_in)
+def column_px(points: float, width_in: float = WIDTH) -> float:
+    """CSS px that text of `points` shows at in a desktop column, in a figure `width_in` inches wide.
+
+    A figure wider than the column is scaled down to it; a narrower one is shown at its own size.
+    """
+    shown = min(width_in * DPI, COLUMN_PX)
+    return points * shown / (72 * width_in)
 
 
 def _drawn_texts(fig):
@@ -89,7 +93,7 @@ def _drawn_texts(fig):
 
 
 def check(fig, width_in: float | None = None, cropped: bool = False) -> list[str]:
-    """Describe text in `fig` that is small on a phone, overlaps other text, or leaves the figure."""
+    """Describe text in `fig` that is small on a desktop, overlaps other text, or leaves the figure."""
     texts, renderer = _drawn_texts(fig)
     fw, fh = fig.bbox.width, fig.bbox.height
     width_in = width_in or fig.get_figwidth()
@@ -98,15 +102,15 @@ def check(fig, width_in: float | None = None, cropped: bool = False) -> list[str
         bb = t.get_window_extent(renderer)
         if bb.width == 0 or bb.height == 0:
             continue
-        px = phone_px(t.get_fontsize(), width_in)
+        px = column_px(t.get_fontsize(), width_in)
         label = t.get_text().replace("\n", " ")[:50]
-        if px < MIN_PHONE_PX:
+        if px < MIN_PX:
             small.setdefault(round(px, 1), []).append(label)
         if not cropped and (bb.x0 < -1 or bb.y0 < -1 or bb.x1 > fw + 1 or bb.y1 > fh + 1):
             problems.append(f"cut off at the figure's edge: {label!r}")
         boxes.append((bb, label))
     for px, labels in sorted(small.items()):
-        problems.append(f"{len(labels)} texts at {px} px on a phone, e.g. {labels[:3]}")
+        problems.append(f"{len(labels)} texts at {px} px on a desktop, e.g. {labels[:3]}")
     for (a, la), (b, lb) in itertools.combinations(boxes, 2):
         inter_w = min(a.x1, b.x1) - max(a.x0, b.x0)
         inter_h = min(a.y1, b.y1) - max(a.y0, b.y0)

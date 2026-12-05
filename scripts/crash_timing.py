@@ -88,13 +88,19 @@ COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 plotstyle.setup()
 t = np.arange(1, T_MAX + 1)
-# One row per width and one column per sweep, so each panel is half the figure wide.
-fig, axes = plt.subplots(len(widths), len(sweeps), figsize=(plotstyle.WIDTH, 2.3 * len(widths) + 1.6),
+# Three widths a row; each sweep takes as many rows as its widths need, one under the other.
+NCOLS = 3
+per_sweep = -(-len(widths) // NCOLS)
+fig, axes = plt.subplots(per_sweep * len(sweeps), NCOLS, figsize=(plotstyle.WIDTH, 2.7 * per_sweep * len(sweeps) + 1.8),
                          sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
+for ax in axes.flat:
+    ax.axis("off")
 rows = []
-for c, (name, _) in enumerate(sweeps):
-    for r, w in enumerate(widths):
+for c_sweep, (name, _) in enumerate(sweeps):
+    for i, w in enumerate(widths):
+        r, c = c_sweep * per_sweep + i // NCOLS, i % NCOLS
         ax = axes[r, c]
+        ax.axis("on")
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8, which="both")
         ax.spines[["top", "right"]].set_visible(False)
@@ -119,19 +125,18 @@ for c, (name, _) in enumerate(sweeps):
         ax.set_xlim(5, T_MAX)
         # The fitted slopes go above the panel, where they cover no curve.
         slopes = "slopes: " + ", ".join(notes)
-        ax.set_title(f"{name}\n{slopes}" if r == 0 else slopes, fontsize=plotstyle.SMALL,
-                     color=plt.rcParams["text.color"] if r == 0 else MUTED)
+        ax.set_title(f"width {w:g} m\n{slopes}", fontsize=plotstyle.SMALL)
         if c == 0:
-            ax.set_ylabel(f"width {w:g} m")
+            ax.set_ylabel(name, fontsize=plotstyle.FONT)
 fig.supxlabel("step t of the lap (0.5 m each)", fontsize=plotstyle.FONT, color=MUTED)
-fig.supylabel("fraction crashed by step t", fontsize=plotstyle.FONT, color=MUTED)
+fig.supylabel("fraction crashed by step t; rows: sweep", fontsize=plotstyle.FONT, color=MUTED)
 fig.suptitle(plotstyle.wrap("When cars crash: fraction crashed by each step, all seeds and budgets pooled "
                             f"(Kaplan-Meier). Slopes fit where the fraction is {LOW:.1%}-{HIGH:.0%}."))
 plotstyle.legend_below(fig, handles=[
     plt.Line2D([], [], color=COLOR["bc"], lw=1.8, label=NAME["bc"]),
     plt.Line2D([], [], color=COLOR["dagger"], lw=1.8, label=NAME["dagger"]),
     plt.Line2D([], [], color=MUTED, lw=1, ls=(0, (4, 3)), label="slope 1: grows like t (DAgger bound)"),
-    plt.Line2D([], [], color=MUTED, lw=1, ls=(0, (1, 2)), label="slope 2: grows like t^2 (BC bound)")], ncol=1)
+    plt.Line2D([], [], color=MUTED, lw=1, ls=(0, (1, 2)), label="slope 2: grows like t^2 (BC bound)")], ncol=2)
 plotstyle.save(fig, out)
 
 print(f"{'sweep':>12} {'width':>5} {'method':>7} | {'slope':>5} | {'crashed by step 400':>19} | {'by 900':>6} | "

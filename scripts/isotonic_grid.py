@@ -61,7 +61,7 @@ widths = args.widths or sorted({k[1] for runs in data.values() for k in runs}, r
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 plotstyle.setup()
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 1.9 * len(noises) + 2.0),
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 2.25 * len(noises) + 1.6),
                          sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
 fig.get_layout_engine().set(w_pad=0.08)
 for r, noise in enumerate(noises):
@@ -103,7 +103,7 @@ for m in ("bc", "dagger"):
     handles.append(plt.Line2D([], [], color=COLOR[m], lw=2, label=f"{NAME[m]}: isotonic fit"))
 handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.22, lw=0, label="what the fit changes"))
 fig.supylabel("crash-free laps on test tracks (%), by collection noise", fontsize=plotstyle.FONT, color=MUTED)
-fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
+fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
 fig.suptitle(plotstyle.wrap("Isotonic fit vs. raw mean crash-free rate, one row per collection noise level\n"
                             "(the fit is the curve the exchange rate is read from; 200-step rollouts, evaluation "
                             "noise-free)\nAbove each panel: largest change the fit makes (points)"))
