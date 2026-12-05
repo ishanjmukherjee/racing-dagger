@@ -126,6 +126,11 @@ for ax in axes:
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("collection noise (fraction of full lock)")
+    # A tick at every simulated noise level, written as a plain decimal.
+    levels = sorted({r["noise"] for r in rows if r["noise"] > 0})
+    ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(levels))
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 # Track shapes do not depend on width, so the copying error is the same on every width.
 copy = [r for r in rows if r["width"] == widths[0] and r["noise"] > 0]
 axes[0].plot([r["noise"] for r in copy], [r["copy_mse_after_step20"] for r in copy], color="#eb6834", lw=2.2,
