@@ -34,6 +34,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 MAX_DISAGREEMENT = 4.0
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -90,7 +93,6 @@ def curve(g):
     return per_step if args.plot == "A" else np.nancumsum(per_step)
 
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 RAMPS = {"bc": ["#86b6ef", "#2a78d6", "#123f78"], "dagger": ["#f6b38f", "#eb6834", "#a3410f"]}
 NAME = {"bc": "BC", "dagger": "DAgger"}
 YLABEL = {
@@ -98,14 +100,50 @@ YLABEL = {
     "B": "disagreement summed to step T",
     "C": "fraction of cars still driving",
 }
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.0 * len(widths), 2.8 * len(noises)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+NCOLS = 3
+plotstyle.setup()
+
+
+def group_panels(n_groups, n_items, panel_h=1.9):
+    """One subfigure per group with its items in rows of NCOLS panels, all sharing both axes.
+
+    Returns the figure, the subfigures and, per group, the list of used axes. Tick labels show
+    only on the left column and on the lowest panel of each column within a group. Axes are
+    shared within a subfigure; `same_limits` makes the groups agree once the data is drawn.
+    """
+    rows = -(-n_items // NCOLS)
+    fig = plt.figure(figsize=(plotstyle.WIDTH, 1.4 + n_groups * (0.6 + panel_h * rows)), facecolor=SURFACE,
+                     layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.1)
+    subfigs = fig.subfigures(n_groups, 1, squeeze=False)[:, 0]
+    groups = []
+    for sf in subfigs:
+        sf.set_facecolor(SURFACE)
+        flat = list(sf.subplots(rows, NCOLS, sharex=True, sharey=True, squeeze=False).flat)
+        for ax in flat[n_items:]:
+            ax.axis("off")
+        for i, ax in enumerate(flat[:n_items]):
+            ax.tick_params(labelbottom=i + NCOLS >= n_items, labelleft=i % NCOLS == 0)
+        groups.append(flat[:n_items])
+    return fig, subfigs, groups
+
+
+def same_limits(groups):
+    """Give every group the x and y limits that cover all of them."""
+    for get, set_ in (("get_xlim", "set_xlim"), ("get_ylim", "set_ylim")):
+        lims = [getattr(g[0], get)() for g in groups]
+        lo, hi = min(l[0] for l in lims), max(l[1] for l in lims)
+        for g in groups:
+            getattr(g[0], set_)(lo, hi)
+
+
+fig, subfigs, groups = group_panels(len(noises), len(widths))
 t = np.arange(1, T + 1)
 for r, noise in enumerate(noises):
+    subfigs[r].suptitle(f"collection noise {noise:g}", fontsize=plotstyle.FONT)
+    subfigs[r].supylabel(YLABEL[args.plot], fontsize=plotstyle.FONT, color=MUTED)
     for c, w in enumerate(widths):
-        ax = axes[r, c]
+        ax = groups[r][c]
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
         ax.spines[["top", "right"]].set_visible(False)
@@ -115,24 +153,25 @@ for r, noise in enumerate(noises):
                 if not g or g["cars"] == 0:
                     continue
                 y = curve(g)
-                ax.plot(t, y, color=RAMPS[method][min(i, 2)], lw=1.6,
+                ax.plot(t, y, color=RAMPS[method][min(i, 2)], lw=2,
                         label=f"{NAME[method]}, {b / 1000:g}k labels")
         ax.set_xscale(args.xscale)
         ax.set_yscale(args.yscale)
-        if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(f"collection noise {noise:g}")
-        if r == len(noises) - 1:
-            ax.set_xlabel("step of the lap (0.5 m each)" if args.plot != "B" else "step T of the lap (0.5 m each)")
-handles, labels = axes[0, 0].get_legend_handles_labels()
-fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=8, frameon=False)
+        ax.set_title(f"width {w:g} m")
+same_limits(groups)
+subfigs[-1].supxlabel("step of the lap (0.5 m each)" if args.plot != "B" else "step T of the lap (0.5 m each)",
+                      fontsize=plotstyle.FONT, color=MUTED)
+handles = dict(zip(*groups[0][0].get_legend_handles_labels()[::-1]))
+# Budgets in columns, BC on the legend's first row and DAgger on its second.
+labels = [f"{NAME[m]}, {b / 1000:g}k labels" for b in budgets for m in ("bc", "dagger")]
+labels = [l for l in labels if l in handles]
 version = ("crashed cars charged the maximum disagreement (4) for the rest of their lap"
            if args.crash_penalty else "averaged over cars still driving; crashed cars drop out")
 if args.plot == "C":
     version = "all cars at the start; cars that crash or finish their lap drop out"
-fig.suptitle(f"Plot {args.plot}: {YLABEL[args.plot]}, noise-free evaluation, seeds pooled (25 BC, 5 DAgger).\n"
-             f"{version[0].upper() + version[1:]}. x axis {args.xscale}, y axis {args.yscale}.", fontsize=10)
-fig.tight_layout(rect=(0, 0.05, 1, 0.95))
-fig.savefig(args.out, dpi=140, facecolor=SURFACE)
+fig.suptitle(f"Plot {args.plot}: {YLABEL[args.plot]}, noise-free evaluation,\n"
+             f"seeds pooled (25 BC, 5 DAgger). x axis {args.xscale}, y axis {args.yscale}.\n"
+             + plotstyle.wrap(f"{version[0].upper() + version[1:]}.", 88))
+plotstyle.legend_below(fig, [handles[l] for l in labels], labels, ncol=len(budgets))
+plotstyle.save(fig, args.out)
 print(f"wrote {args.out}")

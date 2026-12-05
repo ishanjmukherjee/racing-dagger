@@ -41,7 +41,9 @@ from matplotlib.lines import Line2D
 import numpy as np
 import torch
 
+from racing_dagger import plotstyle
 from racing_dagger.car import CarConfig
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
 
 LEVELS = (0.8, 0.85, 0.9, 0.95)
@@ -81,14 +83,14 @@ noises = sorted(sweeps)
 widths = sorted({float(w) for s in sweeps.values() for w in s}, reverse=True)
 reach = {(w, n): expert_reach(w, n, horizon) for w in widths for n in noises}
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b", "#0a2a52"]
 color = {w: RAMP[i] for i, w in enumerate(widths)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
+NCOLS = 3
+plotstyle.setup()
 rows = []
 for xkind in ("noise", "reach"):
-    fig, axes = plt.subplots(2, 2, figsize=(12.4, 8.4), sharex=True, sharey=True, facecolor=SURFACE)
+    fig, axes = plt.subplots(2, 2, figsize=(plotstyle.WIDTH, 7.6), sharex=True, sharey=True, facecolor=SURFACE,
+                             layout="constrained")
     axes = axes.ravel()
     for col, level in enumerate(LEVELS):
         ax = axes[col]
@@ -112,29 +114,27 @@ for xkind in ("noise", "reach"):
             xs, ys, kinds = np.array(xs), np.array(ys), np.array(kinds)
             if not len(xs):
                 continue
-            ax.plot(xs, ys, color=color[w], lw=1.6, alpha=0.9, label=f"width {w:g} m")
+            ax.plot(xs, ys, color=color[w], lw=2, alpha=0.9, label=f"width {w:g} m")
             exact = kinds == "ok"
-            ax.scatter(xs[exact], ys[exact], s=36, color=color[w], edgecolor=SURFACE, lw=1, zorder=4)
-            ax.scatter(xs[~exact], ys[~exact], s=36, color=SURFACE, edgecolor=color[w], lw=1.6, zorder=4)
+            ax.scatter(xs[exact], ys[exact], s=44, color=color[w], edgecolor=SURFACE, lw=1, zorder=4)
+            ax.scatter(xs[~exact], ys[~exact], s=44, color=SURFACE, edgecolor=color[w], lw=1.8, zorder=4)
         ax.set_yscale("log")
-        ax.set_title(f"R at {int(level * 100)}% crash-free", fontsize=10)
+        ax.set_title(f"R at {int(level * 100)}% crash-free")
         if xkind == "noise":
             noise_axis(ax)
-        if col >= 2:
-            ax.set_xlabel("steering noise while collecting (std, fraction of full lock; symlog)" if xkind == "noise"
-                          else "expert data's reach: 95th pct sideways offset / half-width")
-        if col % 2 == 0:
-            ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
+    fig.supxlabel("steering noise while collecting (std, fraction of full lock; symlog)" if xkind == "noise"
+                  else "expert data's reach: 95th pct sideways offset / half-width", fontsize=plotstyle.FONT,
+                  color=MUTED)
+    fig.supylabel("exchange rate R = BC labels / DAgger labels", fontsize=plotstyle.FONT, color=MUTED)
     handles, _ = axes[-1].get_legend_handles_labels()
-    handles += [Line2D([], [], ls="", marker="o", ms=6, color=MUTED, mec=SURFACE, label="measured"),
-                Line2D([], [], ls="", marker="o", ms=6, mfc=SURFACE, mec=MUTED, mew=1.6,
+    handles += [Line2D([], [], ls="", marker="o", ms=7, color=MUTED, mec=SURFACE, label="measured"),
+                Line2D([], [], ls="", marker="o", ms=7, mfc=SURFACE, mec=MUTED, mew=1.8,
                        label="lower bound: BC never reaches\nthe level, or DAgger reaches it\nat its smallest budget")]
-    axes[-1].legend(handles=handles, fontsize=8, frameon=False, loc="upper right")
     what = "collection noise" if xkind == "noise" else "how far the expert's data reaches from the centerline"
-    fig.suptitle(f"Exchange rate vs. {what} ({horizon}-step rollouts; evaluation noise-free)",
-                 fontsize=10)
-    fig.tight_layout()
-    fig.savefig(out if xkind == "noise" else out.with_name(out.stem + "_reach.png"), dpi=140, facecolor=SURFACE)
+    title = f"Exchange rate vs. {what} ({horizon}-step rollouts; evaluation noise-free)"
+    fig.suptitle(title if len(title) <= 88 else title.replace(" (", "\n(", 1))
+    plotstyle.legend_below(fig, handles=handles, ncol=4)
+    plotstyle.save(fig, out if xkind == "noise" else out.with_name(out.stem + "_reach.png"))
     plt.close(fig)
 
 # Companion figure: mean crash-free rate at small budgets against noise.
@@ -147,13 +147,38 @@ def mean_crash_free(method, w, budget, n):
     return 100 * np.mean(vals) if vals else np.nan
 
 
+def group_panels(n_groups, n_items, panel_h=1.9):
+    """One subfigure per group with its items in rows of NCOLS panels, all sharing both axes.
+
+    Returns the figure, the subfigures and, per group, the list of used axes. Tick labels show
+    only on the left column and on the lowest panel of each column within a group. Axes are
+    shared within a subfigure; `same_limits` makes the groups agree once the data is drawn.
+    """
+    rows = -(-n_items // NCOLS)
+    fig = plt.figure(figsize=(plotstyle.WIDTH, 1.4 + n_groups * (0.6 + panel_h * rows)), facecolor=SURFACE,
+                     layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.1)
+    subfigs = fig.subfigures(n_groups, 1, squeeze=False)[:, 0]
+    groups = []
+    for sf in subfigs:
+        sf.set_facecolor(SURFACE)
+        flat = list(sf.subplots(rows, NCOLS, sharex=True, sharey=True, squeeze=False).flat)
+        for ax in flat[n_items:]:
+            ax.axis("off")
+        for i, ax in enumerate(flat[:n_items]):
+            ax.tick_params(labelbottom=i + NCOLS >= n_items, labelleft=i % NCOLS == 0)
+        groups.append(flat[:n_items])
+    return fig, subfigs, groups
+
+
 METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
-fig, axes = plt.subplots(len(SMALL_BUDGETS), len(widths), figsize=(3.1 * len(widths), 3.0 * len(SMALL_BUDGETS)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+fig, subfigs, groups = group_panels(len(SMALL_BUDGETS), len(widths))
 perf = {}
 for r, budget in enumerate(SMALL_BUDGETS):
+    subfigs[r].supylabel(f"crash-free at {budget // 1000}k labels (%)", fontsize=plotstyle.FONT, color=MUTED)
+    subfigs[r].suptitle(f"{budget // 1000}k labels", fontsize=plotstyle.FONT)
     for c, w in enumerate(widths):
-        ax = axes[r, c]
+        ax = groups[r][c]
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
         ax.spines[["top", "right"]].set_visible(False)
@@ -164,18 +189,13 @@ for r, budget in enumerate(SMALL_BUDGETS):
             ax.plot(noises, ys, color=METHOD_COLOR[method], lw=2, marker="o", ms=5, mec=SURFACE, label=name)
         ax.set_ylim(-4, 106)
         noise_axis(ax)
-        if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(f"crash-free at {budget // 1000}k labels (%)")
-        if r == len(SMALL_BUDGETS) - 1:
-            ax.set_xlabel("collection noise (symlog)")
-axes[0, 0].legend(fontsize=8, frameon=False, loc="lower right")
-fig.suptitle(f"Mean crash-free rate at small budgets vs. collection noise ({horizon}-step rollouts; evaluation noise-free)",
-             fontsize=10)
-fig.tight_layout()
+        ax.set_title(f"width {w:g} m")
+subfigs[-1].supxlabel("collection noise (symlog)", fontsize=plotstyle.FONT, color=MUTED)
+fig.suptitle(f"Mean crash-free rate at small budgets vs. collection noise\n({horizon}-step rollouts; "
+             "evaluation noise-free)")
+plotstyle.legend_below(fig, *groups[0][0].get_legend_handles_labels(), ncol=2)
 perf_out = out.with_name(out.stem + "_performance" + out.suffix)
-fig.savefig(perf_out, dpi=140, facecolor=SURFACE)
+plotstyle.save(fig, perf_out)
 
 print(f"{'level':>5} {'width':>5} | " + " ".join(f"{n:>7g}" for n in noises))
 for level in LEVELS:

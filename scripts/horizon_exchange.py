@@ -28,10 +28,14 @@ from pathlib import Path
 
 import matplotlib
 import matplotlib.ticker
+from matplotlib.lines import Line2D
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 
 HORIZONS = [50, 100, 200, 300, 400, 500]
 
@@ -144,11 +148,10 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#123f78", "#08203f"]
 WIDTH_COLOR = {w: RAMP[i % len(RAMP)] for i, w in enumerate(widths)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
+NCOLS = 3
+plotstyle.setup()
 
 
 def style(ax):
@@ -157,8 +160,41 @@ def style(ax):
     ax.spines[["top", "right"]].set_visible(False)
 
 
-fig, axes = plt.subplots(len(noises), len(args.levels), figsize=(3.4 * len(args.levels), 3.6 * len(noises)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+def group_panels(n_groups, n_items, panel_h=1.9):
+    """One subfigure per group with its items in rows of NCOLS panels, all sharing both axes.
+
+    Returns the figure, the subfigures and, per group, the list of used axes. Tick labels show
+    only on the left column and on the lowest panel of each column within a group. Axes are
+    shared within a subfigure; `same_limits` makes the groups agree once the data is drawn.
+    """
+    rows = -(-n_items // NCOLS)
+    fig = plt.figure(figsize=(plotstyle.WIDTH, 1.4 + n_groups * (0.6 + panel_h * rows)), facecolor=SURFACE,
+                     layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.1)
+    subfigs = fig.subfigures(n_groups, 1, squeeze=False)[:, 0]
+    groups = []
+    for sf in subfigs:
+        sf.set_facecolor(SURFACE)
+        flat = list(sf.subplots(rows, NCOLS, sharex=True, sharey=True, squeeze=False).flat)
+        for ax in flat[n_items:]:
+            ax.axis("off")
+        for i, ax in enumerate(flat[:n_items]):
+            ax.tick_params(labelbottom=i + NCOLS >= n_items, labelleft=i % NCOLS == 0)
+        groups.append(flat[:n_items])
+    return fig, subfigs, groups
+
+
+def same_limits(groups):
+    """Give every group the x and y limits that cover all of them."""
+    for get, set_ in (("get_xlim", "set_xlim"), ("get_ylim", "set_ylim")):
+        lims = [getattr(g[0], get)() for g in groups]
+        lo, hi = min(l[0] for l in lims), max(l[1] for l in lims)
+        for g in groups:
+            getattr(g[0], set_)(lo, hi)
+
+
+fig, axes = plt.subplots(len(noises), len(args.levels), figsize=(plotstyle.WIDTH, 1.8 + 3.0 * len(noises)),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
 for r, noise in enumerate(noises):
     for c, level in enumerate(args.levels):
         ax = axes[r, c]
@@ -172,28 +208,34 @@ for r, noise in enumerate(noises):
             lower_d = np.array([x["kind"] == "lower_dagger" for x in sel])
             col = WIDTH_COLOR[w]
             ax.fill_between(T, [x["R_p10"] for x in sel], [x["R_p90"] for x in sel], color=col, alpha=0.12, lw=0)
-            ax.plot(T, np.where(ok | lower | lower_d, R, np.nan), color=col, lw=1.6, label=f"{w:g} m")
-            ax.scatter(T[ok], R[ok], color=col, s=16, zorder=3)
-            ax.scatter(T[lower], R[lower], color=col, marker="^", facecolor="none", s=26, zorder=3)
-            ax.scatter(T[lower_d], R[lower_d], color=col, marker="o", facecolor="none", s=18, zorder=3)
-        ax.axhline(1, color=MUTED, lw=0.8, ls=(0, (2, 2)))
+            ax.plot(T, np.where(ok | lower | lower_d, R, np.nan), color=col, lw=2, label=f"{w:g} m")
+            ax.scatter(T[ok], R[ok], color=col, s=30, zorder=3)
+            ax.scatter(T[lower], R[lower], color=col, marker="^", facecolor="none", s=48, lw=1.4, zorder=3)
+            ax.scatter(T[lower_d], R[lower_d], color=col, marker="o", facecolor="none", s=34, lw=1.4, zorder=3)
+        ax.axhline(1, color=MUTED, lw=1, ls=(0, (2, 2)))
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xticks(HORIZONS, [str(t) for t in HORIZONS])
+        # Ticks at every horizon; 400 is left unlabeled so 300, 400 and 500 don't run together.
+        ax.set_xticks(HORIZONS, [str(t) if t != 400 else "" for t in HORIZONS])
         ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         if r == 0:
-            ax.set_title(f"{level:.0%} of cars survive to step T", fontsize=10)
+            ax.set_title(f"{level:.0%} of cars survive\nto step T")
         if c == 0:
-            ax.set_ylabel(f"{setting_name(noise, True)}: R (BC / DAgger labels)")
-        if r == len(noises) - 1:
-            ax.set_xlabel("horizon T (steps of 0.5 m)")
-handles, labels_ = axes[0, 0].get_legend_handles_labels()
-fig.legend(handles, labels_, loc="lower center", ncol=len(widths), fontsize=8, frameon=False, title="track width")
+            ax.set_ylabel(f"{setting_name(noise, True)}\nR (BC / DAgger labels)")
+fig.supxlabel("horizon T (steps of 0.5 m)", fontsize=plotstyle.FONT, color=MUTED)
 fig.suptitle("Exchange rate when policies are scored by survival to step T instead of a full lap.\n"
-             "Filled: measured. Open: lower bounds (circles: DAgger reaches the level at its smallest budget;\n"
-             "triangles: BC never reaches it). Bands: 10th-90th percentile over resampled seeds.", fontsize=10)
-fig.tight_layout(rect=(0, 0.08, 1, 0.90))
-fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+             "Bands: 10th-90th percentile over resampled seeds.")
+handles, labels_ = axes[0, 0].get_legend_handles_labels()
+plotstyle.legend_below(fig, handles, labels_, ncol=len(widths), title="track width")
+kind_handles = [
+    Line2D([], [], ls="", marker="o", ms=6, color=MUTED, label="filled: measured"),
+    Line2D([], [], ls="", marker="o", ms=6.5, mfc="none", mec=MUTED, mew=1.4,
+           label="open: lower bound, DAgger reaches\nthe level at its smallest budget"),
+    Line2D([], [], ls="", marker="^", ms=7.5, mfc="none", mec=MUTED, mew=1.4,
+           label="open: lower bound,\nBC never reaches it"),
+]
+plotstyle.legend_below(fig, handles=kind_handles, ncol=3, gap=0.02)
+plotstyle.save(fig, args.out_prefix.with_suffix(".png"))
 print(f"wrote {args.out_prefix.with_suffix('.png')} and {args.out_prefix.with_suffix('.csv')}")
 
 if laps:
@@ -209,32 +251,31 @@ if laps:
         writer.writeheader()
         writer.writerows(lap_rows)
     COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
-    fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.0 * len(widths), 2.8 * len(noises)),
-                             sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+    fig, subfigs, groups = group_panels(len(noises), len(widths))
     for r, noise in enumerate(noises):
+        subfigs[r].suptitle(setting_name(noise, True), fontsize=plotstyle.FONT)
+        subfigs[r].supylabel("crash-free", fontsize=plotstyle.FONT, color=MUTED)
         for c, w in enumerate(widths):
-            ax = axes[r, c]
+            ax = groups[r][c]
             style(ax)
             for method, ls in (("bc", "-"), ("dagger", "--")):
                 sel = [x for x in lap_rows if x["noise"] == noise and x["method"] == method and x["width"] == w]
-                for k, lw in ((1, 1.0), (4, 2.0)):
+                for k, lw in ((1, 1.2), (4, 2.6)):
                     ax.plot([x["budget"] for x in sel], [x[f"crash_free_{k}_laps"] for x in sel],
                             color=COLOR[method], ls=ls, lw=lw,
                             label=f"{'BC' if method == 'bc' else 'DAgger'}, {k} lap{'s' if k > 1 else ''}")
             ax.set_xscale("log")
-            if r == 0:
-                ax.set_title(f"width {w:g} m", fontsize=10)
-            if c == 0:
-                ax.set_ylabel(f"{setting_name(noise, True)}: crash-free")
-            if r == len(noises) - 1:
-                ax.set_xlabel("labels")
-    handles, labels_ = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels_, loc="lower center", ncol=4, fontsize=8, frameon=False)
+            ax.set_title(f"width {w:g} m")
+    same_limits(groups)
+    subfigs[-1].supxlabel("labels", fontsize=plotstyle.FONT, color=MUTED)
+    for g in groups:
+        g[0].yaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.2))
+    handles, labels_ = groups[0][0].get_legend_handles_labels()
     n_seeds = sorted({x["seeds"] for x in lap_rows})
     seeds = f"{n_seeds[0]}" if len(n_seeds) == 1 else f"{n_seeds[0]}-{n_seeds[-1]}"
-    fig.suptitle(f"Crash-free after one lap (thin) and four laps (thick), {seeds} seeds per point, noise-free evaluation.\n"
-                 "Each lap retraces the same track, so the gap is how often a car that finished a lap fails to "
-                 "repeat it.", fontsize=10)
-    fig.tight_layout(rect=(0, 0.06, 1, 0.93))
-    fig.savefig(out.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+    fig.suptitle(plotstyle.wrap(f"Crash-free after one lap (thin) and four laps (thick), {seeds} seeds per point, "
+                                "noise-free evaluation. Each lap retraces the same track, so the gap is how often a "
+                                "car that finished a lap fails to repeat it.", 88))
+    plotstyle.legend_below(fig, handles, labels_, ncol=4)
+    plotstyle.save(fig, out.with_suffix(".png"))
     print(f"wrote {out.with_suffix('.png')} and {out.with_suffix('.csv')}")
