@@ -33,6 +33,9 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, INK, MUTED, SURFACE
+
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
 # Optional label added to every figure title, such as the collection noise.
 TAG = f" [{sys.argv[3]}]" if len(sys.argv) > 3 else ""
@@ -149,15 +152,13 @@ for w in WIDTHS:
     }
 (out / "exchange_rate.json").write_text(json.dumps(summary, indent=2) + "\n")
 
-SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 METHOD_COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 METHOD_NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 # Ordinal blue ramp: lighter for wider (easier) tracks, darker for narrower.
 # Spread so neighboring widths stay distinguishable even at the dark end.
 RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#123f78", "#08203f", "#04122a"]
 WIDTH_COLOR = {w: RAMP[i] for i, w in enumerate(WIDTHS)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED, "text.color": INK})
+plotstyle.setup()
 
 
 def style(ax):
@@ -171,11 +172,11 @@ def label(n):
 
 
 def panels(n):
-    """A grid of up to three panels per row; returns the figure and a flat list of used axes."""
-    ncols = min(3, n)
+    """A grid of up to two panels per row; returns the figure and a flat list of used axes."""
+    ncols = min(2, n)
     nrows = -(-n // ncols)
-    fig, grid = plt.subplots(nrows, ncols, figsize=(4.4 * ncols, 3.8 * nrows), sharey=True, squeeze=False,
-                             facecolor=SURFACE)
+    fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 0.9 + 2.55 * nrows), sharey=True,
+                             squeeze=False, facecolor=SURFACE, layout="constrained")
     flat = list(grid.flat)
     for ax in flat[n:]:
         ax.axis("off")
@@ -184,11 +185,10 @@ def panels(n):
 
 def budget_axis(ax, bs):
     ax.set_xscale("log")
-    # Ticks at every budget; with many budgets, only round ones (1, 3 x a power
-    # of ten) are labeled so labels don't run together.
+    # Ticks at every budget, but only round ones (1, 3 x a power of ten) are
+    # labeled, so labels don't run together in a half-width panel.
     major = {m * 10**k for m in (1, 3) for k in range(2, 7)}
-    show = len(bs) <= 6
-    ax.set_xticks(bs, [label(n) if show or n in major else "" for n in bs])
+    ax.set_xticks(bs, [label(n) if n in major else "" for n in bs])
     ax.minorticks_off()
     ax.set_xlabel("expert labels")
 
@@ -214,24 +214,24 @@ for ax, w in zip(axes, WIDTHS):
         if few.any():
             ax.scatter(np.array(bs)[few], np.array(means)[few], s=50, color=SURFACE, edgecolor=c, lw=1.8, zorder=5,
                        label="DAgger with fewer than 10 rounds (small budget)")
-    ax.set_title(f"track width {w:g} m", fontsize=10)
+    ax.set_title(f"track width {w:g} m")
     ax.set_ylim(-4, 106)
     budget_axis(ax, budgets(w))
-for a in axes[::3]:
-    a.set_ylabel("crash-free laps on test tracks (%)")
+for a in axes[:-2]:
+    a.set_xlabel("")
+fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
 h, l = [], []
 for a in axes:
     for hh, ll in zip(*a.get_legend_handles_labels()):
         if ll not in l:
             h.append(hh); l.append(ll)
-axes[0].legend(h, l, loc="lower right", fontsize=8, frameon=False)
-fig.suptitle("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG, fontsize=10)
-fig.tight_layout()
-fig.savefig(out / "fig1_performance.png", dpi=140, facecolor=SURFACE)
+fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.suptitle(plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
+plotstyle.save(fig, out / "fig1_performance.png")
 plt.close(fig)
 
 # Figure 2: exchange rate vs. performance level.
-fig, ax = plt.subplots(figsize=(10.5, 4.8), facecolor=SURFACE)
+fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 7.6), facecolor=SURFACE, layout="constrained")
 style(ax)
 ax.axhline(1, color=MUTED, lw=1, ls=(0, (4, 3)))
 from matplotlib.lines import Line2D
@@ -266,7 +266,7 @@ width_handles = [Line2D([], [], color=WIDTH_COLOR[w], lw=1.8, label=f"width {w:g
 kind_handles = [
     Line2D([], [], ls="", marker="o", ms=6.5, color=MUTED, mec=SURFACE, label="measured"),
     Line2D([], [], ls="", marker="o", ms=6.5, color=SURFACE, mec=MUTED, mew=1.6,
-           label="at least: DAgger reached it at the smallest budget"),
+           label="at least: DAgger reached it\nat the smallest budget"),
     Line2D([], [], ls="", marker="^", ms=7.5, color=MUTED, mec=SURFACE, label="at least: BC never reaches it"),
     Line2D([], [], color=MUTED, lw=1, ls=(0, (4, 3)), label="R = 1: DAgger no better"),
 ]
@@ -277,12 +277,15 @@ ax.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
 ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 ax.set_xlabel("performance level: crash-free laps (%)")
 ax.set_ylabel("exchange rate R = BC labels / DAgger labels")
-ax.legend(handles=width_handles + [Line2D([], [], ls="", label=" ")] + kind_handles, fontsize=8, frameon=False,
-          loc="upper left", bbox_to_anchor=(1.01, 1.0))
-ax.set_title("Labels BC needs per DAgger label to reach the same crash-free rate.\n"
-             "Bands: 10th-90th percentile over seed bootstraps." + TAG, fontsize=10)
-fig.tight_layout()
-fig.savefig(out / "fig2_exchange_rate.png", dpi=140, facecolor=SURFACE, bbox_inches="tight")
+# Widths in the first column, what the markers and the dashed line mean in the second.
+blank = Line2D([], [], ls="", label=" ")
+n_rows = max(len(width_handles), len(kind_handles))
+handles = (width_handles + [blank] * (n_rows - len(width_handles))
+           + kind_handles + [blank] * (n_rows - len(kind_handles)))
+fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
+ax.set_title(plotstyle.wrap("Labels BC needs per DAgger label to reach the same crash-free rate.\n"
+                            "Bands: 10th-90th percentile over seed bootstraps." + TAG))
+plotstyle.save(fig, out / "fig2_exchange_rate.png")
 plt.close(fig)
 
 # Figure 3: imitation error on own states vs. held-out states.
@@ -298,16 +301,16 @@ for ax, w in zip(axes, WIDTHS):
         ax.plot(bs, gm("val_mse"), color=c, lw=1.5, ls=(0, (2, 2)), marker="s", ms=4, mec=SURFACE, mew=1,
                 label=f"{METHOD_NAME[method]}: on held-out training states")
     ax.set_yscale("log")
-    ax.set_title(f"track width {w:g} m", fontsize=10)
+    ax.set_title(f"track width {w:g} m")
     budget_axis(ax, budgets(w))
-for a in axes[::3]:
-    a.set_ylabel("imitation error (mean squared steering)")
+for a in axes[:-2]:
+    a.set_xlabel("")
+fig.supylabel("imitation error (mean squared steering)", fontsize=plotstyle.FONT, color=MUTED)
 h, l = axes[-1].get_legend_handles_labels()
-fig.legend(h, l, loc="lower center", ncol=2, fontsize=8, frameon=False)
-fig.suptitle("Imitation error, geometric mean over seeds. "
-             "BC's held-out states are expert states; DAgger's mix expert and learner states." + TAG, fontsize=10)
-fig.tight_layout(rect=(0, 0.06, 1, 1))
-fig.savefig(out / "fig3_imitation_error.png", dpi=140, facecolor=SURFACE)
+fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.suptitle(plotstyle.wrap("Imitation error, geometric mean over seeds. "
+                            "BC's held-out states are expert states; DAgger's mix expert and learner states." + TAG))
+plotstyle.save(fig, out / "fig3_imitation_error.png")
 plt.close(fig)
 
 # Console table.

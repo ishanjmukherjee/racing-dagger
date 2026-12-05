@@ -23,6 +23,9 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out", type=Path)
 parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
@@ -55,13 +58,12 @@ for noise, root in sweeps:
 noises = [n for n, _ in sweeps]
 widths = args.widths or sorted({k[1] for runs in data.values() for k in runs}, reverse=True)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.6 * len(widths), 2.2 * len(noises) + 1.0),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+plotstyle.setup()
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 1.9 * len(noises) + 2.0),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
+fig.get_layout_engine().set(w_pad=0.08)
 for r, noise in enumerate(noises):
     runs = data[noise]
     for c, w in enumerate(widths):
@@ -80,18 +82,18 @@ for r, noise in enumerate(noises):
             ax.fill_between(bs, means, fit, color=col, alpha=0.22, lw=0, zorder=1)
             ax.plot(bs, means, color=col, lw=1, ls=(0, (3, 2)), marker="x", ms=5, mew=1.2, zorder=3)
             ax.plot(bs, fit, color=col, lw=2, zorder=2)
-        ax.text(0.97, 0.05, f"largest change: BC {change['bc']:.1f}, DAgger {change['dagger']:.1f} pts",
-                transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5, color=MUTED)
+        numbers = f"BC {change['bc']:.1f}, DAgger {change['dagger']:.1f}"
         ax.set_xscale("log")
         ax.set_ylim(-5, 105)
-        ax.set_yticks(range(0, 101, 20))
+        ax.set_yticks(range(0, 101, 25))
         ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator([1e3, 1e4, 1e5]))
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x / 1000:g}k"))
         ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.set_title(f"width {w:g} m\n{numbers}" if r == 0 else numbers, fontsize=plotstyle.SMALL, color=MUTED)
         if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
+            ax.title.set_color(plt.rcParams["text.color"])
         if c == 0:
-            ax.set_ylabel(f"noise {noise:g}\ncrash-free (%)")
+            ax.set_ylabel(f"noise {noise:g}")
         if r == len(noises) - 1:
             ax.set_xlabel("expert labels")
 handles = []
@@ -100,11 +102,11 @@ for m in ("bc", "dagger"):
                               label=f"{NAME[m]}: mean over seeds"))
     handles.append(plt.Line2D([], [], color=COLOR[m], lw=2, label=f"{NAME[m]}: isotonic fit"))
 handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.22, lw=0, label="what the fit changes"))
-fig.legend(handles=handles, loc="lower center", ncol=5, fontsize=8.5, frameon=False)
-fig.suptitle("Isotonic fit vs. raw mean crash-free rate, one row per collection noise level\n"
-             "(the fit is the curve the exchange rate is read from; 200-step rollouts, evaluation noise-free)",
-             fontsize=11)
-fig.tight_layout(rect=(0, 0.035, 1, 1))
+fig.supylabel("crash-free laps on test tracks (%), by collection noise", fontsize=plotstyle.FONT, color=MUTED)
+fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
+fig.suptitle(plotstyle.wrap("Isotonic fit vs. raw mean crash-free rate, one row per collection noise level\n"
+                            "(the fit is the curve the exchange rate is read from; 200-step rollouts, evaluation "
+                            "noise-free)\nAbove each panel: largest change the fit makes (points)"))
 args.out.parent.mkdir(parents=True, exist_ok=True)
-fig.savefig(args.out, dpi=140, facecolor=SURFACE)
+plotstyle.save(fig, args.out)
 print(f"wrote {args.out}")

@@ -10,6 +10,10 @@
 
 - Outputs in `outputs/` (CSVs, PNGs and other results) go with the code that generates them: commit and push them together with that code.
 
+## Figures
+
+Figures are read on phones, at the width of a text column (about 360 CSS px). Every plotting script calls `racing_dagger.plotstyle.setup()` and saves with `plotstyle.save()`: figures are `plotstyle.WIDTH` (6.4 in) wide with no text under 11.5 pt, so the smallest text shows at about 9 px. Grids have at most two or three panels per row, and legends and notes go above or below the panels. `save()` warns about text that would be small on a phone, overlaps other text or is cut off. `setup()` also pins the font, so figures don't depend on the machine's matplotlibrc.
+
 ## Reproducing figures
 
 `scripts/regenerate_figures.sh` rebuilds every committed figure and summary from the reports, checkpoints and re-evaluations in `outputs/`. It trains nothing.

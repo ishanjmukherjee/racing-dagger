@@ -21,6 +21,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
 tag = f" [{sys.argv[3]}]" if len(sys.argv) > 3 else ""
 
@@ -48,16 +51,14 @@ def isotonic(ys):
     return np.concatenate([[m] * c for m, c in blocks])
 
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
 SHIFT = {"bc": 0.96, "dagger": 1.04}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-ncols = min(3, len(widths))
+plotstyle.setup()
+ncols = min(2, len(widths))
 nrows = -(-len(widths) // ncols)
-fig, grid = plt.subplots(nrows, ncols, figsize=(4.4 * ncols, 3.8 * nrows), sharey=True, squeeze=False,
-                         facecolor=SURFACE)
+fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 1.6 + 2.55 * nrows), sharey=True, squeeze=False,
+                         facecolor=SURFACE, layout="constrained")
 axes = list(grid.flat)
 for ax in axes[len(widths):]:
     ax.axis("off")
@@ -82,19 +83,17 @@ for ax, w in zip(axes, widths):
         ax.plot(bs, fit, color=c, lw=2, marker="o", ms=5, mec=SURFACE, mew=1, zorder=4,
                 label=f"{NAME[method]}: isotonic fit")
     ax.set_xscale("log")
-    ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if (len(bs) <= 6 or n in major) else "" for n in bs])
+    ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
     ax.minorticks_off()
     ax.set_ylim(-4, 106)
-    ax.set_title(f"track width {w:g} m", fontsize=10)
-    ax.set_xlabel("expert labels")
-for ax in axes[::ncols]:
-    ax.set_ylabel("crash-free laps on test tracks (%)")
+    ax.set_title(f"track width {w:g} m")
+    ax.set_xlabel("expert labels" if ax in axes[-ncols:] else "")
+fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
 handles, labels = axes[0].get_legend_handles_labels()
 handles += [plt.Line2D([], [], ls="", marker="o", ms=4, color=MUTED, alpha=0.5)]
 labels += ["one seed"]
-axes[0].legend(handles, labels, fontsize=8, frameon=False, loc="lower right")
-fig.suptitle("Isotonic fit of mean crash-free rate, drawn straight on the log budget axis as the analysis "
-             "interpolates it" + tag, fontsize=10)
-fig.tight_layout()
-fig.savefig(out, dpi=140, facecolor=SURFACE)
+fig.legend(handles, labels, loc="outside lower center", ncol=1, frameon=False)
+fig.suptitle(plotstyle.wrap("Isotonic fit of mean crash-free rate, drawn straight on the log budget axis as the "
+                            "analysis interpolates it" + tag))
+plotstyle.save(fig, out)
 print(f"wrote {out}")

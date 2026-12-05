@@ -23,6 +23,9 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out", type=Path)
 parser.add_argument("sweeps", nargs="+", help="NOISE=SWEEP_DIR")
@@ -49,13 +52,12 @@ for noise, root in sweeps:
 noises = [n for n, _ in sweeps]
 widths = args.widths or sorted({k[1] for runs in data.values() for k in runs}, reverse=True)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(3.6 * len(widths), 2.2 * len(noises) + 1.0),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+plotstyle.setup()
+fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 1.9 * len(noises) + 2.0),
+                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
+fig.get_layout_engine().set(w_pad=0.08)
 for r, noise in enumerate(noises):
     for c, w in enumerate(widths):
         ax = axes[r, c]
@@ -78,14 +80,14 @@ for r, noise in enumerate(noises):
                 ax.plot(b, y, "o", ms=3.6, color=COLOR[method], mfc=SURFACE if few else COLOR[method], mew=1.1)
         ax.set_xscale("log")
         ax.set_ylim(-5, 105)
-        ax.set_yticks(range(0, 101, 20))
+        ax.set_yticks(range(0, 101, 25))
         ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator([1e3, 1e4, 1e5]))
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x / 1000:g}k"))
         ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
+            ax.set_title(f"width {w:g} m")
         if c == 0:
-            ax.set_ylabel(f"noise {noise:g}\ncrash-free (%)")
+            ax.set_ylabel(f"noise {noise:g}")
         if r == len(noises) - 1:
             ax.set_xlabel("expert labels")
 handles = [plt.Line2D([], [], color=COLOR[m], lw=1.6, marker="o", ms=4, label=NAME[m]) for m in ("bc", "dagger")]
@@ -93,10 +95,10 @@ handles.append(plt.Line2D([], [], color=COLOR["dagger"], lw=0, marker="o", ms=4,
                           label="DAgger with fewer than 10 rounds (small budget)"))
 if args.bands:
     handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.15, lw=0, label="10th-90th percentile across seeds"))
-fig.legend(handles=handles, loc="lower center", ncol=len(handles), fontsize=9, frameon=False)
-fig.suptitle("Crash-free laps on test tracks vs. labels, mean over seeds, one row per collection noise level\n"
-             "(200-step rollouts; evaluation noise-free)", fontsize=11)
-fig.tight_layout(rect=(0, 0.035, 1, 1))
+fig.supylabel("crash-free laps on test tracks (%), by collection noise", fontsize=plotstyle.FONT, color=MUTED)
+fig.legend(handles=handles, loc="outside lower center", ncol=1, frameon=False)
+fig.suptitle(plotstyle.wrap("Crash-free laps on test tracks vs. labels, mean over seeds, one row per collection "
+                            "noise level\n(200-step rollouts; evaluation noise-free)"))
 out.parent.mkdir(parents=True, exist_ok=True)
-fig.savefig(out, dpi=140, facecolor=SURFACE)
+plotstyle.save(fig, out)
 print(f"wrote {out}")

@@ -24,6 +24,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 old_dir, new_dir, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 old_name = sys.argv[4] if len(sys.argv) > 4 else "checkpoint by validation (old)"
 new_name = sys.argv[5] if len(sys.argv) > 5 else "checkpoint by driving (new)"
@@ -65,10 +68,14 @@ if all("val_best_step" in r["train"] for r in new[("bc", widths[0], budgets[0])]
             print(f"  width {w:g} m, {n // 1000:>3}k labels: chosen step {np.median([x['best_step'] for x in t]) / 1000:5.1f}k, "
                   f"val-best step {np.median([x['val_best_step'] for x in t]) / 1000:5.1f}k")
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(1, len(widths), figsize=(4.2 * len(widths), 4), sharey=True, facecolor=SURFACE)
+plotstyle.setup()
+ncols = min(2, len(widths))
+nrows = -(-len(widths) // ncols)
+fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 2.0 + 2.55 * nrows), sharey=True, squeeze=False,
+                         facecolor=SURFACE, layout="constrained")
+for ax in grid.flat[len(widths):]:
+    ax.axis("off")
+axes = list(grid.flat)[:len(widths)]
 lines = [
     ("bc", old, "#86b6ef", (0, (3, 2)), f"BC, {old_name}"),
     ("bc", new, "#2a78d6", "-", f"BC, {new_name}"),
@@ -84,15 +91,16 @@ for ax, w in zip(axes, widths):
         means = [cf(runs, (method, w, n)).mean() for n in budgets]
         ax.plot(budgets, means, color=color, ls=ls, lw=2, marker="o", ms=6, mec=SURFACE, mew=1.2, label=label)
     ax.set_xscale("log")
-    ax.set_xticks(budgets, [f"{n // 1000}k" for n in budgets])
+    # Every budget is ticked; only round ones (1, 3 x a power of ten) are labeled, so labels don't run together.
+    ax.set_xticks(budgets, [f"{n // 1000}k" if n in {m * 10**k for m in (1, 3) for k in range(3, 7)} else ""
+                            for n in budgets])
     ax.minorticks_off()
-    ax.set_xlabel("expert labels")
-    ax.set_title(f"track width {w:g} m", fontsize=10)
+    ax.set_xlabel("expert labels" if ax in axes[-ncols:] else "")
+    ax.set_title(f"track width {w:g} m")
     ax.set_ylim(-4, 106)
-axes[0].set_ylabel("crash-free laps on test tracks (%), mean of 5 seeds")
+fig.supylabel("crash-free laps on test tracks (%), mean of 5 seeds", fontsize=plotstyle.FONT, color=MUTED)
 h, l = axes[0].get_legend_handles_labels()
-fig.legend(h, l, loc="lower center", ncol=4, fontsize=8, frameon=False)
-fig.suptitle(f"{old_name} (dashed) vs. {new_name} (solid)", fontsize=10)
-fig.tight_layout(rect=(0, 0.07, 1, 1))
-fig.savefig(out, dpi=140, facecolor=SURFACE)
+fig.legend(h, l, loc="outside lower center", ncol=1, frameon=False)
+fig.suptitle(plotstyle.wrap(f"{old_name} (dashed) vs. {new_name} (solid)"))
+plotstyle.save(fig, out)
 print(f"\nwrote {out}")

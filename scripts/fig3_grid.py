@@ -42,6 +42,9 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+
 out = Path(sys.argv[1])
 sweeps = [(float(a.split("=", 1)[0]), Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
 
@@ -65,14 +68,44 @@ def gmean(xs):
     return float(np.exp(np.log(xs).mean())) if len(xs) else np.nan
 
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 COLOR = {"bc": "#2a78d6", "dagger": "#eb6834"}
 NAME = {"bc": "behavior cloning", "dagger": "DAgger"}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
-major = {m * 10**k for m in (1, 3) for k in range(2, 7)}
+plotstyle.setup()
+
+
+def make_grid():
+    """Compact panels, one row per noise level and one column per width, sharing both axes."""
+    fig, axes = plt.subplots(len(noises), len(widths), figsize=(plotstyle.WIDTH, 0.95 * len(noises) + 2.4),
+                             sharex=True, sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
+    fig.get_layout_engine().set(w_pad=0.02, h_pad=0.02, wspace=0.04, hspace=0.04)
+    return fig, axes
+
+
+def label_grid(fig, axes):
+    """Width over each column, noise beside each row; ticks at 1k and 100k labels and decades of error."""
+    for r, noise in enumerate(noises):
+        for c, w in enumerate(widths):
+            ax = axes[r, c]
+            ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator([1e3, 1e5]))
+            ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x / 1000:g}k"))
+            ax.xaxis.set_minor_locator(matplotlib.ticker.FixedLocator([3e3, 1e4, 3e4]))
+            ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+            ax.yaxis.set_major_locator(matplotlib.ticker.LogLocator(numticks=4))
+            ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+            if r == len(noises) - 1:
+                # Keep neighboring columns' "100k" and "1k" apart.
+                first, last = ax.get_xticklabels()
+                first.set_horizontalalignment("left")
+                last.set_horizontalalignment("right")
+            if r == 0:
+                ax.set_title(f"{w:g} m")
+            if c == 0:
+                ax.set_ylabel(f"{noise:g}")
+    fig.supxlabel("expert labels; columns: track width", fontsize=plotstyle.FONT, color=MUTED)
+    fig.supylabel("steering MSE vs. expert; rows: collection noise", fontsize=plotstyle.FONT, color=MUTED)
+
+
+fig, axes = make_grid()
 for r, noise in enumerate(noises):
     runs = data[noise]
     for c, w in enumerate(widths):
@@ -83,34 +116,26 @@ for r, noise in enumerate(noises):
         bs = sorted({k[2] for k in runs if k[1] == w and runs[("bc", w, k[2])]["learner"]
                      and runs[("dagger", w, k[2])]["learner"]})
         for method in ("bc", "dagger"):
-            ax.plot(bs, [gmean(runs[(method, w, n)]["learner"]) for n in bs], color=COLOR[method], lw=1.8,
-                    marker="o", ms=3.5, mec=SURFACE, mew=0.8, label=f"{NAME[method]}: own driving states")
-            ax.plot(bs, [gmean(runs[(method, w, n)]["val"]) for n in bs], color=COLOR[method], lw=1.2,
-                    ls=(0, (2, 2)), marker="s", ms=2.5, label=f"{NAME[method]}: held-out training states")
+            ax.plot(bs, [gmean(runs[(method, w, n)]["learner"]) for n in bs], color=COLOR[method], lw=1.4,
+                    marker="o", ms=2.6, mec=SURFACE, mew=0.6, label=f"{NAME[method]}: own driving states")
+            ax.plot(bs, [gmean(runs[(method, w, n)]["val"]) for n in bs], color=COLOR[method], lw=1.0,
+                    ls=(0, (2, 2)), marker="s", ms=1.8, label=f"{NAME[method]}: held-out training states")
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
-        ax.minorticks_off()
-        if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
-        if r == len(noises) - 1:
-            ax.set_xlabel("expert labels")
+label_grid(fig, axes)
 handles, labels = axes[0, 0].get_legend_handles_labels()
-fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=8, frameon=False)
-fig.suptitle("Imitation error across collection noise: disagreement with the expert, geometric mean over seeds "
-             "(25 BC, 5 DAgger).\nEvaluation is noise-free. BC's held-out states are expert states; "
-             "DAgger's mix expert and learner states.", fontsize=10)
-fig.tight_layout(rect=(0, 0.03, 1, 0.965))
-fig.savefig(out, dpi=140, facecolor=SURFACE)
+fig.suptitle(plotstyle.wrap("Imitation error across collection noise: disagreement with the expert, geometric mean "
+                            "over seeds (25 BC, 5 DAgger).\nEvaluation is noise-free. BC's held-out states are "
+                            "expert states; DAgger's mix expert and learner states."))
+plotstyle.legend_below(fig, handles, labels, ncol=1)
+plotstyle.save(fig, out)
+plt.close(fig)
 
 # Spread figures: one per error type, geometric mean with a 10th-90th percentile band.
 SPREAD = {"own": ("learner", "on its own noise-free driving states"),
           "heldout": ("val", "on held-out training states (expert states for BC; mixed for DAgger)")}
 for key, (field, what) in SPREAD.items():
-    fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
-                             sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+    fig, axes = make_grid()
     for r, noise in enumerate(noises):
         runs = data[noise]
         for c, w in enumerate(widths):
@@ -126,37 +151,28 @@ for key, (field, what) in SPREAD.items():
                 lo = [np.percentile(v, 10) for v in vals]
                 hi = [np.percentile(v, 90) for v in vals]
                 ax.fill_between(bs, lo, hi, color=COLOR[method], alpha=0.18, lw=0)
-                ax.plot(bs, [gmean(v) for v in vals], color=COLOR[method], lw=1.8, marker="o", ms=3.5,
-                        mec=SURFACE, mew=0.8,
+                ax.plot(bs, [gmean(v) for v in vals], color=COLOR[method], lw=1.4, marker="o", ms=2.6,
+                        mec=SURFACE, mew=0.6,
                         label=f"{NAME[method]}: geometric mean ({'25' if method == 'bc' else '5'} seeds)")
             ax.set_xscale("log")
             ax.set_yscale("log")
-            ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
-            ax.minorticks_off()
-            if r == 0:
-                ax.set_title(f"width {w:g} m", fontsize=10)
-            if c == 0:
-                ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
-            if r == len(noises) - 1:
-                ax.set_xlabel("expert labels")
+    label_grid(fig, axes)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     handles.append(plt.Rectangle((0, 0), 1, 1, color=MUTED, alpha=0.18, lw=0))
     labels.append("10th-90th percentile across seeds")
-    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=8, frameon=False)
-    fig.suptitle(f"Disagreement with the expert {what}, by collection noise.\n"
-                 "Line: geometric mean over seeds; band: 10th-90th percentile across seeds. Evaluation is noise-free.",
-                 fontsize=10)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.965))
+    fig.suptitle(plotstyle.wrap(f"Disagreement with the expert {what}, by collection noise.\n"
+                                "Line: geometric mean over seeds; band: 10th-90th percentile across seeds. "
+                                "Evaluation is noise-free."))
+    plotstyle.legend_below(fig, handles, labels, ncol=1)
     spread_out = out.with_name(f"{out.stem}_{key}_spread{out.suffix}")
-    fig.savefig(spread_out, dpi=140, facecolor=SURFACE)
+    plotstyle.save(fig, spread_out)
     plt.close(fig)
     print(f"wrote {spread_out}")
 
 # Combined spread figure: all four series in one grid.
 SHADE = {("bc", "learner"): "#1c5cab", ("bc", "val"): "#86b6ef",
          ("dagger", "learner"): "#b8461c", ("dagger", "val"): "#f4a582"}
-fig, axes = plt.subplots(len(noises), len(widths), figsize=(2.9 * len(widths), 2.5 * len(noises)),
-                         sharex=True, sharey=True, squeeze=False, facecolor=SURFACE)
+fig, axes = make_grid()
 for r, noise in enumerate(noises):
     runs = data[noise]
     for c, w in enumerate(widths):
@@ -175,21 +191,13 @@ for r, noise in enumerate(noises):
                 hi = [np.percentile(v, 90) for v in vals]
                 if field == "learner":
                     ax.fill_between(bs, lo, hi, color=col, alpha=0.2, lw=0)
-                    ax.plot(bs, [gmean(v) for v in vals], color=col, lw=1.8, zorder=4)
+                    ax.plot(bs, [gmean(v) for v in vals], color=col, lw=1.4, zorder=4)
                 else:
                     ax.plot(bs, lo, color=col, lw=0.9, ls=(0, (1, 1.5)), zorder=3)
                     ax.plot(bs, hi, color=col, lw=0.9, ls=(0, (1, 1.5)), zorder=3)
                     ax.plot(bs, [gmean(v) for v in vals], color=col, lw=1.5, ls=(0, (4, 2)), zorder=4)
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xticks(bs, [(f"{n / 1000:g}k" if n >= 1000 else str(n)) if n in major else "" for n in bs])
-        ax.minorticks_off()
-        if r == 0:
-            ax.set_title(f"width {w:g} m", fontsize=10)
-        if c == 0:
-            ax.set_ylabel(f"noise {noise:g}\nsteering MSE vs. expert")
-        if r == len(noises) - 1:
-            ax.set_xlabel("expert labels")
 legend = []
 for method in ("bc", "dagger"):
     legend += [
@@ -198,13 +206,13 @@ for method in ("bc", "dagger"):
         (plt.Line2D([], [], color=SHADE[(method, "val")], lw=1.5, ls=(0, (4, 2))),
          f"{NAME[method]}: held-out training states (outlined band)"),
     ]
-fig.legend([h for h, _ in legend], [l for _, l in legend], loc="lower center", ncol=4, fontsize=8, frameon=False)
-fig.suptitle("Disagreement with the expert, by collection noise. Lines: geometric mean over seeds (25 BC, 5 DAgger); "
-             "bands: 10th-90th percentile across seeds.\nBC's held-out states are expert states; DAgger's mix expert "
-             "and learner states. Evaluation is noise-free.", fontsize=10)
-fig.tight_layout(rect=(0, 0.03, 1, 0.965))
+label_grid(fig, axes)
+fig.suptitle(plotstyle.wrap("Disagreement with the expert, by collection noise. Lines: geometric mean over seeds "
+                            "(25 BC, 5 DAgger); bands: 10th-90th percentile across seeds.\nBC's held-out states are "
+                            "expert states; DAgger's mix expert and learner states. Evaluation is noise-free."))
+plotstyle.legend_below(fig, [h for h, _ in legend], [l for _, l in legend], ncol=1)
 combined_out = out.with_name(f"{out.stem}_spread_combined{out.suffix}")
-fig.savefig(combined_out, dpi=140, facecolor=SURFACE)
+plotstyle.save(fig, combined_out)
 plt.close(fig)
 print(f"wrote {combined_out}")
 
