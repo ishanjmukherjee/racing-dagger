@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> None:
     import numpy as np
     from matplotlib.collections import LineCollection
 
+    from racing_dagger import plotstyle
     from racing_dagger.tracks import TrackSet, load_split
     from racing_dagger.viz import draw_track
 
@@ -207,15 +208,18 @@ def main(argv: list[str] | None = None) -> None:
         json.dumps({"n_tracks": tracks.n_tracks, "laps": args.laps, "seed": args.seed, "rows": rows}, indent=2) + "\n"
     )
 
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(14, 6))
+    plotstyle.setup()
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(plotstyle.WIDTH, 5.0), facecolor=plotstyle.SURFACE,
+                                 layout="constrained")
     im = ax.imshow(rate, cmap="viridis", vmin=0, vmax=1, aspect="auto", origin="lower")
     for (a, b), value in np.ndenumerate(rate):
-        ax.text(b, a, f"{value:.0%}", ha="center", va="center", fontsize=9, color="w" if value < 0.6 else "k")
+        ax.text(b, a, f"{value:.0%}", ha="center", va="center", fontsize=plotstyle.SMALL,
+                color="w" if value < 0.6 else "k")
     ax.set_xticks(range(len(args.noise)), [f"{v:g}" for v in args.noise])
     ax.set_yticks(range(len(args.lookahead)), [f"{v:g}" for v in args.lookahead])
     ax.set_xlabel("steering noise std (command units)")
     ax.set_ylabel("lookahead (m)")
-    ax.set_title(f"Crash-free rate over {args.laps:g} laps, {tracks.n_tracks} tracks of {full.split}", fontsize=10)
+    ax.set_title(f"Crash-free rate over {args.laps:g} laps,\n{tracks.n_tracks} tracks of {full.split}")
     fig.colorbar(im, ax=ax, shrink=0.8)
 
     # One lap at the default lookahead on the first track, colored by lateral offset.
@@ -234,12 +238,10 @@ def main(argv: list[str] | None = None) -> None:
     bx.add_collection(lines)
     fig.colorbar(lines, ax=bx, shrink=0.8, label="lateral offset (m), + is left")
     bx.set_title(
-        f"One lap on {full.split}[0], lookahead {expert.config.lookahead:g} m, no noise\n"
-        f"max |lateral| {result.max_abs_lateral.item():.2f} m of {half:g} m available",
-        fontsize=10,
+        f"One lap on {full.split}[0], lookahead {expert.config.lookahead:g} m,\n"
+        f"no noise; max |lateral| {result.max_abs_lateral.item():.2f} m of {half:g} m available"
     )
-    fig.tight_layout()
-    fig.savefig(args.out / "calibration.png", dpi=130)
+    plotstyle.save(fig, args.out / "calibration.png")
     plt.close(fig)
     print(f"wrote {args.out / 'calibration.png'} and {args.out / 'results.json'}")
 

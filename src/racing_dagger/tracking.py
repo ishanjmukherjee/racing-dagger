@@ -228,6 +228,7 @@ def main(argv: list[str] | None = None) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
 
+    from racing_dagger import plotstyle
     from racing_dagger.car import CarConfig, initial_state, step
     from racing_dagger.tracks import load_split
     from racing_dagger.viz import draw_track
@@ -268,7 +269,8 @@ def main(argv: list[str] | None = None) -> None:
         lateral.append(where.lateral)
     xy, lateral, alive = torch.stack(xy), torch.stack(lateral), torch.stack(alive)
 
-    fig, ax = plt.subplots(figsize=(8, 8))
+    plotstyle.setup()
+    fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 8.6), facecolor=plotstyle.SURFACE, layout="constrained")
     draw_track(ax, track, color_curvature=False)
     half = track.width / 2
     norm = plt.Normalize(-half, half)
@@ -279,18 +281,16 @@ def main(argv: list[str] | None = None) -> None:
         lines = LineCollection(segments, cmap="coolwarm", norm=norm, lw=1.5)
         lines.set_array(lateral[keep, i].numpy()[1:])
         ax.add_collection(lines)
-        ax.plot(*path[0], "o", color="k", ms=2.5)
+        ax.plot(*path[0], "o", color="k", ms=3.5)
         if crashed[i]:
-            ax.plot(*path[-1], "x", color="k", ms=6, mew=1.5)
+            ax.plot(*path[-1], "x", color="k", ms=8, mew=1.8)
     fig.colorbar(lines, ax=ax, shrink=0.6, label="lateral offset (m), + is left")
     ax.set_title(
         f"train[{args.track}]: {n} cars with constant steering in [-0.15, 0.15] for {args.seconds:g} s\n"
-        f"dots: starts, crosses: crashes ({int(crashed.sum())} of {n})",
-        fontsize=9,
+        f"dots: starts, crosses: crashes ({int(crashed.sum())} of {n})"
     )
-    fig.tight_layout()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(args.out, dpi=130)
+    plotstyle.save(fig, args.out)
     plt.close(fig)
     print(f"wrote {args.out}")
 

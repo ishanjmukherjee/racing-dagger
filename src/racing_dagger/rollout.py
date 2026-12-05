@@ -509,6 +509,7 @@ def main(argv: list[str] | None = None) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from racing_dagger import plotstyle
     from racing_dagger.viz import draw_track
 
     parser = argparse.ArgumentParser(description=main.__doc__)
@@ -557,7 +558,8 @@ def main(argv: list[str] | None = None) -> None:
     n_show = 4
     show_id = torch.full((n_show,), k, dtype=torch.long)
     show_s = torch.linspace(0, 1, n_show + 1)[:-1] * env.tracks.length[k]
-    fig, axes = plt.subplots(1, 2, figsize=(14, 7))
+    plotstyle.setup()
+    fig, axes = plt.subplots(1, 2, figsize=(plotstyle.WIDTH, 5.6), facecolor=plotstyle.SURFACE, layout="constrained")
     for ax, (name, policy) in zip(axes, (("expert", None), ("ray balance", learner))):
         result = rollout(
             env, policy, show_id, show_s,
@@ -573,15 +575,12 @@ def main(argv: list[str] | None = None) -> None:
                 ax.plot(*path[-1], "x", color="k", ms=8, mew=2)
         summary = results[name]
         ax.set_title(
-            f"{name}, one lap from 4 starts on {track_set.split}[{k}] (crosses: crashes)\n"
-            f"over {args.n_cars} cars and {args.laps:g} laps: crash-free "
-            f"{1 - summary.crashed.double().mean().item():.0%}, mean distance {summary.progress.mean().item():.0f} m",
-            fontsize=9,
+            f"{name}\nover {args.n_cars} cars and {args.laps:g} laps: crash-free "
+            f"{1 - summary.crashed.double().mean().item():.0%},\nmean distance {summary.progress.mean().item():.0f} m"
         )
-    fig.suptitle(f"steering noise {args.noise:g}", fontsize=10)
-    fig.tight_layout()
+    fig.suptitle(f"Steering noise {args.noise:g}: one lap from 4 starts on {track_set.split}[{k}] (crosses: crashes)")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(args.out, dpi=130)
+    plotstyle.save(fig, args.out)
     plt.close(fig)
     print(f"wrote {args.out}")
 

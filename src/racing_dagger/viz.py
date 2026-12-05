@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 
+from racing_dagger import plotstyle
 from racing_dagger.tracks import Track, load_split
 
 
@@ -38,16 +39,19 @@ def draw_track(ax: plt.Axes, track: Track, color_curvature: bool = True) -> None
 
 
 def plot_track_grid(tracks: list[Track], titles: list[str], path: Path, ncols: int = 4) -> None:
+    plotstyle.setup()
     nrows = int(np.ceil(len(tracks) / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(3.2 * ncols, 3.2 * nrows), squeeze=False)
+    side = plotstyle.WIDTH / ncols
+    fig, axes = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, (side + 0.45) * nrows), squeeze=False,
+                             facecolor=plotstyle.SURFACE, layout="constrained")
+    fig.get_layout_engine().set(wspace=0.05, hspace=0.03)
     for ax in axes.flat[len(tracks):]:
         ax.axis("off")
     for ax, track, title in zip(axes.flat, tracks, titles):
         draw_track(ax, track)
-        ax.set_title(title, fontsize=8)
-    fig.tight_layout()
+        ax.set_title(title, fontsize=plotstyle.SMALL)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=130)
+    plotstyle.save(fig, path)
     plt.close(fig)
 
 
@@ -61,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
     track_set = load_split(args.split_file)
     tracks = track_set.tracks[: args.n]
     titles = [
-        f"{track_set.split}[{i}]  {t.length:.0f} m  "
+        f"{track_set.split}[{i}]  {t.length:.0f} m\n"
         f"{'CW' if t.clockwise else 'CCW'}  r_min {1 / np.abs(t.curvature).max():.0f} m"
         for i, t in enumerate(tracks)
     ]

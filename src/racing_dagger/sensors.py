@@ -150,6 +150,7 @@ def main(argv: list[str] | None = None) -> None:
     import numpy as np
     from matplotlib.patches import Polygon
 
+    from racing_dagger import plotstyle
     from racing_dagger.tracking import Tracker
     from racing_dagger.tracks import TrackSet, load_split
 
@@ -174,7 +175,7 @@ def main(argv: list[str] | None = None) -> None:
     s = torch.tensor([gentle, apex - 30, apex], dtype=torch.float64) * track.ds
     lateral = torch.tensor([0.0, -1.2, 2.0])
     offset = torch.tensor([0.0, 0.15, -0.4])
-    labels = ["centered, gentle section", "1.2 m right, 15 m before tightest turn", "2 m left, angled, at the apex"]
+    labels = ["centered,\ngentle section", "1.2 m right,\n15 m before tightest turn", "2 m left, angled,\nat the apex"]
     track_id = torch.zeros(3, dtype=torch.long)
     pos, heading = tracker.pose_at(track_id, s, lateral, offset)
     where = tracker.locate(track_id, pos, heading)
@@ -182,7 +183,11 @@ def main(argv: list[str] | None = None) -> None:
 
     angles = sensor.angles.numpy()
     colors = plt.cm.viridis(np.linspace(0.05, 0.9, config.n_rays))
-    fig, axes = plt.subplots(2, 3, figsize=(15, 9), gridspec_kw={"height_ratios": [1.4, 1]})
+    plotstyle.setup()
+    fig, axes = plt.subplots(2, 3, figsize=(plotstyle.WIDTH, 7.4), gridspec_kw={"height_ratios": [1.3, 1]},
+                             facecolor=plotstyle.SURFACE, layout="constrained")
+    for bx in axes[1, 1:]:
+        bx.sharey(axes[1, 0])
     for c in range(3):
         ax, bx = axes[0, c], axes[1, c]
         p, h, r = pos[c].numpy(), heading[c].item(), dist[c].numpy()
@@ -191,13 +196,13 @@ def main(argv: list[str] | None = None) -> None:
 
         for edge in (track.left, track.right):
             closed = np.vstack([edge, edge[:1]])
-            ax.plot(closed[:, 0], closed[:, 1], color="0.15", lw=1.5)
+            ax.plot(closed[:, 0], closed[:, 1], color="0.15", lw=1.2)
         center = np.vstack([track.centerline, track.centerline[:1]])
         ax.plot(center[:, 0], center[:, 1], color="0.6", lw=0.8, ls="--")
         for k in range(config.n_rays):
             capped = r[k] >= config.max_range - 1e-9
-            ax.plot([p[0], hits[k, 0]], [p[1], hits[k, 1]], color=colors[k], lw=1.6, ls=":" if capped else "-")
-            ax.plot(*hits[k], "o", color=colors[k], ms=5, mfc="white" if capped else colors[k])
+            ax.plot([p[0], hits[k, 0]], [p[1], hits[k, 1]], color=colors[k], lw=1.3, ls=":" if capped else "-")
+            ax.plot(*hits[k], "o", color=colors[k], ms=4.5, mfc="white" if capped else colors[k])
         fwd = np.array([np.cos(h), np.sin(h)])
         left = np.array([-fwd[1], fwd[0]])
         body = np.array([p + 1.4 * fwd, p - 0.8 * fwd + 0.6 * left, p - 0.8 * fwd - 0.6 * left])
@@ -210,26 +215,31 @@ def main(argv: list[str] | None = None) -> None:
         ax.set_aspect("equal")
         ax.set_xticks([])
         ax.set_yticks([])
-        ax.set_title(labels[c], fontsize=10)
+        ax.set_title(labels[c])
 
+        # Readings stand on end above their bars, and every other angle is
+        # labeled, so that neighbors' text does not collide.
         bars = bx.bar(range(config.n_rays), r, color=colors)
         for bar, value in zip(bars, r):
-            bx.text(bar.get_x() + bar.get_width() / 2, value + 0.4, f"{value:.1f}", ha="center", fontsize=8)
+            bx.text(bar.get_x() + bar.get_width() / 2, value + 0.6, f"{value:.1f}", ha="center", va="bottom",
+                    rotation=90, fontsize=plotstyle.SMALL)
         bx.axhline(config.max_range, color="0.5", ls=":", lw=1)
-        bx.set_xticks(range(config.n_rays), [f"{np.rad2deg(a):+.0f}°" for a in angles], fontsize=8)
-        bx.set_ylim(0, config.max_range * 1.12)
-        bx.set_ylabel("distance to edge (m)")
+        bx.set_xticks(range(config.n_rays), [f"{np.rad2deg(a):+.0f}°" if k % 2 == 0 else ""
+                                             for k, a in enumerate(angles)])
+        bx.set_ylim(0, config.max_range * 1.3)
+        if c == 0:
+            bx.set_ylabel("distance to edge (m)")
+        else:
+            bx.tick_params(labelleft=False)
         bx.spines[["top", "right"]].set_visible(False)
 
     fig.suptitle(
         f"{config.n_rays} rays over {np.rad2deg(config.fov):.0f}°, range {config.max_range:g} m on "
-        f"train[{args.track}]. Bottom: the readings the learner receives, right to left. "
-        "Dotted rays see no edge within range.",
-        fontsize=10,
+        f"train[{args.track}].\nBottom: the readings the learner receives, right to left. "
+        "Dotted rays see no edge within range."
     )
-    fig.tight_layout()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(args.out, dpi=130)
+    plotstyle.save(fig, args.out)
     plt.close(fig)
     print(f"wrote {args.out}")
 

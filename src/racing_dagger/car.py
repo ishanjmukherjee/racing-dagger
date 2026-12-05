@@ -203,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from racing_dagger import plotstyle
     from racing_dagger.tracks import load_split
     from racing_dagger.viz import draw_track
 
@@ -215,7 +216,10 @@ def main(argv: list[str] | None = None) -> None:
     torch.set_default_dtype(torch.float64)
     config = CarConfig()
     track = load_split(args.tracks)[args.track]
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    plotstyle.setup()
+    fig = plt.figure(figsize=(plotstyle.WIDTH, 4.7), facecolor=plotstyle.SURFACE, layout="constrained")
+    left, right = fig.subfigures(1, 2, width_ratios=[0.88, 2.12])
+    axes = [left.subplots(), *right.subplots(1, 2)]
 
     # Constant commands from the start line, 3 s each.
     commands = torch.tensor([-1.0, -0.5, -0.2, 0.0, 0.2, 0.5, 1.0])
@@ -231,11 +235,11 @@ def main(argv: list[str] | None = None) -> None:
     span = config.step_length * steps * 0.6
     ax.set_xlim(track.centerline[0, 0] - span, track.centerline[0, 0] + span)
     ax.set_ylim(track.centerline[0, 1] - span, track.centerline[0, 1] + span)
-    ax.legend(title="command", fontsize=7, title_fontsize=7, loc="best")
+    ax.legend(title="command", loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, handlelength=1.2,
+              columnspacing=0.8, frameon=False)
     ax.set_title(
-        f"Constant steering for 3 s on train[{args.track}]\n"
-        f"v = {config.speed:g} m/s, full-lock radius {config.min_turn_radius:.1f} m",
-        fontsize=9,
+        f"Constant steering for 3 s\non train[{args.track}], v = {config.speed:g} m/s,\n"
+        f"full-lock radius {config.min_turn_radius:.1f} m"
     )
 
     # Straight-ahead command under noise, 64 cars for 5 s.
@@ -249,18 +253,14 @@ def main(argv: list[str] | None = None) -> None:
         for offset in (-0.5 * track.width, 0.5 * track.width):
             ax.axhline(offset, color="0.2", lw=0.8)
         spread = xy[-1, :, 1].std().item()
-        ax.set_title(
-            f"Command 0, noise std 0.3, correlation {corr:g}\n"
-            f"lateral spread after 5 s: {spread:.1f} m (lines: track edges)",
-            fontsize=9,
-        )
+        ax.set_title(f"correlation {corr:g}\nlateral spread after 5 s: {spread:.1f} m")
         ax.set_xlabel("x (m)")
         ax.set_ylabel("y (m)")
         ax.set_aspect("equal", adjustable="datalim")
+    right.suptitle("Command 0, noise std 0.3 (lines: track edges)", fontsize=plotstyle.FONT)
 
-    fig.tight_layout()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(args.out, dpi=130)
+    plotstyle.save(fig, args.out)
     plt.close(fig)
     print(f"wrote {args.out}")
 

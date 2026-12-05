@@ -24,6 +24,8 @@ import torch
 from matplotlib.collections import LineCollection
 from matplotlib.patches import Polygon
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import MUTED, SURFACE
 from racing_dagger.rollout import RacingEnv
 from racing_dagger.tracks import load_split
 
@@ -42,9 +44,8 @@ cfg, lookahead = env.car_config, env.expert.config.lookahead
 half = args.width / 2
 tid = torch.tensor([args.track])
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 ROAD, EDGE, CAR, GOAL, ARC = "#ecebe7", "#2b2b2a", "#2a78d6", "#eb6834", "#eb6834"
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "text.color": "#1f1f1e"})
+plotstyle.setup()
 
 curv = np.abs(track.curvature)
 bend = int(np.argmax(np.convolve(curv, np.ones(40) / 40, mode="same")))
@@ -70,7 +71,19 @@ def car_shape(pos, heading, length=2.5, width=1.0):
     return pts @ np.array([[c, s], [-s, c]]) + pos
 
 
-fig, axes = plt.subplots(1, 3, figsize=(16, 6.2), facecolor=SURFACE, gridspec_kw={"width_ratios": [1.15, 1.15, 1]})
+# Placed by hand, in inches from the top left: the one decision and the full
+# lap down the left, each with its notes below it, and the long stretch of
+# recoveries down the right. Each panel keeps its data's aspect, centered at
+# the top of its box.
+W, H = plotstyle.WIDTH, 10.2
+fig = plt.figure(figsize=(W, H), facecolor=SURFACE)
+
+
+def place(x, top, w, h):
+    return fig.add_axes((x / W, 1 - (top + h) / H, w / W, h / H), anchor="N")
+
+
+axes = [place(0.3, 0.95, 6.4, 3.75), place(7.1, 1.75, 2.9, 6.3), place(0.3, 7.0, 6.4, 3.0)]
 for ax in axes:
     ax.set_facecolor(SURFACE)
     ax.set_aspect("equal")
@@ -115,22 +128,24 @@ ax.annotate("", xy=pos + x * fwd, xytext=pos, arrowprops={"arrowstyle": "-|>", "
 ax.annotate("", xy=pos + x * fwd + y * left, xytext=pos + x * fwd,
             arrowprops={"arrowstyle": "-|>", "color": MUTED, "lw": 1}, zorder=3)
 box = {"fc": SURFACE, "ec": "none", "pad": 1, "alpha": 0.85}
-ax.text(*(pos + 0.55 * x * fwd), f"x = {x:.2f} m\n(car's heading)", color=MUTED, ha="center", va="center",
-        fontsize=8.5, bbox=box, zorder=6)
-ax.text(*(pos + x * fwd + 0.5 * y * left + 0.3 * fwd), f"y = {y:.2f} m", color=MUTED, ha="left", va="center",
-        fontsize=8.5, bbox=box, zorder=6)
-ax.text(*(pos - 0.6 * fwd - 0.5 * left), "car", color=CAR, ha="center", va="center", fontsize=9, zorder=6)
+ax.text(*(pos + 0.5 * x * fwd - 1.5 * left), f"x = {x:.2f} m\n(car's heading)", color=MUTED, ha="center", va="center",
+        fontsize=plotstyle.SMALL, bbox=box, zorder=6)
+ax.text(*(pos + x * fwd + 0.5 * y * left + 0.45 * fwd), f"y = {y:.2f} m", color=MUTED, ha="right", va="center",
+        fontsize=plotstyle.SMALL, bbox=box, zorder=6)
+ax.text(*(pos - 0.6 * fwd - 0.5 * left), "car", color=CAR, ha="center", va="center", fontsize=plotstyle.SMALL,
+        zorder=6)
 
 lo, hi = pts.min(0) - 0.6, pts.max(0) + 0.6
 ax.set_xlim(lo[0], hi[0])
 ax.set_ylim(lo[1], hi[1])
-ax.legend(loc="upper left", fontsize=8, frameon=False, bbox_to_anchor=(0, -0.02))
+legend = ax.legend(loc="upper left", frameon=False, bbox_to_anchor=(0, -0.02), borderaxespad=0)
 ax.set_title(f"One decision: car {abs(lat0):.2f} m {'left' if lat0 > 0 else 'right'} of center, "
-             f"angled {abs(np.degrees(head0)):.0f}° {'left' if head0 > 0 else 'right'}", fontsize=10)
-ax.text(0.0, -0.22, f"curvature 2y / (x² + y²) = {kappa:.3f} /m;  wheel angle atan(wheelbase · curvature) = "
-        f"{np.degrees(np.arctan(cfg.wheelbase * kappa)):.1f}°;\ncommand = wheel angle / max steer "
-        f"({np.degrees(cfg.max_steer):.0f}°) = {command:+.2f}",
-        transform=ax.transAxes, ha="left", va="top", fontsize=8.5, color=MUTED)
+             f"angled {abs(np.degrees(head0)):.0f}° {'left' if head0 > 0 else 'right'}")
+ax.annotate(f"curvature 2y / (x² + y²) = {kappa:.3f} /m;\nwheel angle atan(wheelbase · curvature) = "
+            f"{np.degrees(np.arctan(cfg.wheelbase * kappa)):.1f}°;\ncommand = wheel angle / max steer "
+            f"({np.degrees(cfg.max_steer):.0f}°) = {command:+.2f}",
+            xy=(0, 0), xycoords=legend, xytext=(0, -8), textcoords="offset points", ha="left", va="top",
+            fontsize=plotstyle.SMALL, color=MUTED)
 
 ax = axes[1]
 span = 34
@@ -156,9 +171,9 @@ for k, (a, b) in enumerate(starts):
 lo, hi = pts.min(0) - 1, pts.max(0) + 1
 ax.set_xlim(hi[0], lo[0])
 ax.set_ylim(hi[1], lo[1])
-ax.legend(loc="upper left", fontsize=8, frameon=False, bbox_to_anchor=(0, -0.02), ncol=2,
-          title="offset and angle at the start (+ is left)", title_fontsize=8)
-ax.set_title("From off-center starts it steers back to the centerline\n(view rotated 180° so the cars drive down the page)", fontsize=10)
+ax.legend(loc="upper center", frameon=False, bbox_to_anchor=(0.5, -0.01), borderaxespad=0,
+          title="offset and angle at the start\n(+ is left)")
+ax.set_title("From off-center starts it steers\nback to the centerline (view\nrotated 180° so the cars drive\ndown the page)")
 
 ax = axes[2]
 c = np.vstack([track.left, track.left[:1]])
@@ -186,18 +201,19 @@ ext = np.vstack([track.left, track.right])
 lo, hi = ext.min(0) - 2, ext.max(0) + 2
 ax.set_xlim(lo[0], hi[0])
 ax.set_ylim(lo[1], hi[1])
-cb = fig.colorbar(seg, ax=ax, shrink=0.6, pad=0.02)
-cb.set_label("steering command (+ is left, ±1 is full lock)", color=MUTED)
+ax.apply_aspect()
+frame = ax.get_position()
+cb = fig.colorbar(seg, cax=fig.add_axes((frame.x1 + 0.15 / W, frame.y0 + 0.1 * frame.height, 0.14 / W, 0.8 * frame.height)))
+cb.set_label("steering command\n(+ is left, ±1 is full lock)", color=MUTED)
 cb.outline.set_visible(False)
-ax.set_title(f"A full lap, colored by command (largest offset {max(lats):.2f} m)", fontsize=10)
+ax.set_title(f"A full lap, colored by command\n(largest offset {max(lats):.2f} m)")
 rect = [track.centerline[(np.arange(int((s0 - 2) / track.ds), int((s0 + span) / track.ds)) % track.n_points)]]
 ax.plot(*rect[0].T, color=GOAL, lw=7, alpha=0.45, zorder=5, solid_capstyle="round")
-ax.text(0.5, -0.04, "orange: the stretch in the other panels", transform=ax.transAxes, fontsize=8, color=MUTED,
-        ha="center", va="top")
+ax.set_xlabel("orange: the stretch in the other panels", color=MUTED, fontsize=plotstyle.SMALL)
 
-fig.suptitle(f"The pure-pursuit expert on a {args.width:g} m test track: aim at the centerline point "
-             f"{lookahead:g} m ahead along the track and steer onto the circle through it", fontsize=11)
-fig.tight_layout(rect=(0, 0.05, 1, 0.95))
+fig.suptitle(plotstyle.wrap(f"The pure-pursuit expert on a {args.width:g} m test track: aim at the centerline point "
+                            f"{lookahead:g} m ahead along the track and steer onto the circle through it"),
+             y=1 - 0.08 / H, va="top")
 args.out.parent.mkdir(parents=True, exist_ok=True)
-fig.savefig(args.out, dpi=150, facecolor=SURFACE)
+plotstyle.save(fig, args.out)
 print(f"wrote {args.out}")

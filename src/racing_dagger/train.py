@@ -330,13 +330,33 @@ def selection_split(
     return torch.arange(k - n_select, device=env.device), DrivingSelector(select_env or env, held_out, seed=seed)
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Behavior-clone the expert from N labels, then drive the result on test tracks."""
+def plot_curve(history: list[dict], best_step: int, ray_val: float, title: str, path: Path) -> None:
+    """Training loss and validation error against gradient step, with the kept checkpoint and the ray policy."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from racing_dagger import plotstyle
+
+    plotstyle.setup()
+    fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 5.6), facecolor=plotstyle.SURFACE, layout="constrained")
+    ax.plot([h["step"] for h in history[1:]], [h["train_loss"] for h in history[1:]],
+            label="train loss (unclipped, running mean)")
+    ax.plot([h["step"] for h in history], [h["val_mse"] for h in history], label="validation mse (clipped)")
+    ax.axvline(best_step, color="0.5", ls=":", label=f"best, step {best_step}")
+    ax.axhline(ray_val, color="C3", ls="--", lw=1, label="ray-balance policy on validation")
+    ax.set_yscale("log")
+    ax.set_xlabel("gradient step")
+    ax.set_ylabel("squared error")
+    ax.set_title(title)
+    ax.legend()
+    plotstyle.save(fig, path)
+    plt.close(fig)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Behavior-clone the expert from N labels, then drive the result on test tracks."""
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--tracks-dir", type=Path, default=Path("data/tracks"), help="holds train.npz and test.npz")
     parser.add_argument("--labels", type=int, default=100_000)
@@ -427,20 +447,9 @@ def main(argv: list[str] | None = None) -> None:
         f"learner-state mse {e['learner_state_mse']:.6f}"
     )
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot([h["step"] for h in r.history[1:]], [h["train_loss"] for h in r.history[1:]],
-            label="train loss (unclipped, running mean)")
-    ax.plot([h["step"] for h in r.history], [h["val_mse"] for h in r.history], label="validation mse (clipped)")
-    ax.axvline(r.best_step, color="0.5", ls=":", label=f"best, step {r.best_step}")
-    ax.axhline(ray_val, color="C3", ls="--", lw=1, label="ray-balance policy on validation")
-    ax.set_yscale("log")
-    ax.set_xlabel("gradient step")
-    ax.set_ylabel("squared error")
-    ax.set_title(f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}", fontsize=10)
-    ax.legend(fontsize=8)
-    fig.tight_layout()
-    fig.savefig(args.out / "curve.png", dpi=130)
-    plt.close(fig)
+    plot_curve(r.history, r.best_step, ray_val,
+               f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}",
+               args.out / "curve.png")
     print(f"wrote {args.out}/report.json, eval_cars.npz, policy.pt and curve.png")
 
 
