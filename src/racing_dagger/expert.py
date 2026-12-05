@@ -209,8 +209,10 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     plotstyle.setup()
+    # A grid of many noise levels gets a wider panel, so its percentages don't run together.
+    wide = len(args.noise) > 4
     fig, (ax, bx) = plt.subplots(1, 2, figsize=(plotstyle.WIDTH, 5.0), facecolor=plotstyle.SURFACE,
-                                 layout="constrained")
+                                 width_ratios=(1.3, 1) if wide else (1, 1), layout="constrained")
     im = ax.imshow(rate, cmap="viridis", vmin=0, vmax=1, aspect="auto", origin="lower")
     for (a, b), value in np.ndenumerate(rate):
         ax.text(b, a, f"{value:.0%}", ha="center", va="center", fontsize=plotstyle.SMALL,

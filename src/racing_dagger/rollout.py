@@ -567,6 +567,8 @@ def main(argv: list[str] | None = None) -> None:
             generator=torch.Generator().manual_seed(args.seed + 2), record_path=True,
         )
         draw_track(ax, track_set[k], color_curvature=False)
+        # Keep the panel filling its slot (and its title clear of the figure title) by widening the view instead.
+        ax.set_aspect("equal", adjustable="datalim")
         for i in range(n_show):
             path = result.pos[: int(result.steps[i]) + 1, i].numpy()
             ax.plot(path[:, 0], path[:, 1], lw=1.4, color=f"C{i}")
