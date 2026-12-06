@@ -27,6 +27,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.policy import MLPPolicy
 from racing_dagger.rollout import ObsConfig, RacingEnv
 
@@ -109,28 +111,29 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 PALETTE = ["#0b0b0b", "#8c8c8c", "#2a78d6", "#2e9e5b", "#eb6834", "#8d5bd6", "#c9a227", "#d6457a"]
 labels = list(dict.fromkeys(r["setting"] for r in rows))
 color = {label: PALETTE[i % len(PALETTE)] for i, label in enumerate(labels)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(1, 2, figsize=(12, 4.4), facecolor=SURFACE,
-                         gridspec_kw={"width_ratios": [1.3, 1]})
-ax = axes[0]
+plotstyle.setup()
+# The curves on the left with their legend under them; the slopes on the right, one row per policy.
+fig, axd = plt.subplot_mosaic([["curves", "slopes"], ["legend", "slopes"]], figsize=(plotstyle.WIDTH, 7.4),
+                              facecolor=SURFACE, layout="constrained",
+                              gridspec_kw={"width_ratios": [1.1, 1], "height_ratios": [2.2, 1]})
+ax = axd["curves"]
 ax.set_facecolor(SURFACE)
 ax.grid(True, color=GRID, lw=0.8)
 ax.spines[["top", "right"]].set_visible(False)
-ax.plot(offsets, exp_lat, color=MUTED, lw=2, ls=(0, (4, 3)), label="expert")
+ax.plot(offsets, exp_lat, color=MUTED, lw=2.4, ls=(0, (4, 3)), label="expert")
 for (label, method), c in lateral_curves.items():
     if method == "bc":
-        ax.plot(offsets, c, color=color[label], lw=1.8, label=f"BC, {label}")
-ax.set_xlabel(f"sideways offset from centerline (m), + is left; track edge at +-{half:g} m")
+        ax.plot(offsets, c, color=color[label], lw=2.2, label=f"BC, {label}")
+ax.set_xlabel(f"sideways offset from centerline (m),\n+ is left; track edge at +-{half:g} m")
 ax.set_ylabel("steering command (+ is left)")
-ax.set_title("BC placed off-center on a straight, wheels straight", fontsize=10)
-ax.legend(fontsize=7.5, frameon=False)
+ax.set_title("BC placed off-center on a\nstraight, wheels straight")
+axd["legend"].axis("off")
+axd["legend"].legend(*ax.get_legend_handles_labels(), loc="upper center", frameon=False)
 
-ax = axes[1]
+ax = axd["slopes"]
 ax.set_facecolor(SURFACE)
 ax.grid(True, axis="x", color=GRID, lw=0.8)
 ax.spines[["top", "right"]].set_visible(False)
@@ -139,17 +142,17 @@ y = np.arange(len(rows))[::-1]
 for yi, r in zip(y, rows):
     c = color[r["setting"]]
     filled = r["method"] == "bc"
-    ax.plot([r["offset_slope_vs_expert_min"], r["offset_slope_vs_expert_max"]], [yi + 0.12] * 2, color=c, lw=1)
-    ax.plot(r["offset_slope_vs_expert"], yi + 0.12, "o", color=c, mfc=c if filled else SURFACE, ms=6)
-    ax.plot([r["heading_slope_vs_expert_min"], r["heading_slope_vs_expert_max"]], [yi - 0.12] * 2, color=c, lw=1)
-    ax.plot(r["heading_slope_vs_expert"], yi - 0.12, "^", color=c, mfc=c if filled else SURFACE, ms=6)
-ax.axvline(1, color=MUTED, lw=0.8, ls=(0, (2, 2)))
-ax.axvline(0, color=MUTED, lw=0.8)
-ax.set_yticks(y, names, fontsize=7.5)
-ax.set_xlabel("correction slope / expert's\n(o: sideways offset, ^: heading error; bars: range over seeds)")
-ax.set_title("How hard each policy corrects, relative to the expert", fontsize=10)
-fig.suptitle(f"Steering probe on {args.width:g} m straights, {args.budget // 1000}k labels, mean over seeds",
-             fontsize=10)
-fig.tight_layout()
-fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+    ax.plot([r["offset_slope_vs_expert_min"], r["offset_slope_vs_expert_max"]], [yi + 0.14] * 2, color=c, lw=1.5)
+    ax.plot(r["offset_slope_vs_expert"], yi + 0.14, "o", color=c, mfc=c if filled else SURFACE, ms=8, mew=1.5)
+    ax.plot([r["heading_slope_vs_expert_min"], r["heading_slope_vs_expert_max"]], [yi - 0.14] * 2, color=c, lw=1.5)
+    ax.plot(r["heading_slope_vs_expert"], yi - 0.14, "^", color=c, mfc=c if filled else SURFACE, ms=8, mew=1.5)
+ax.axvline(1, color=MUTED, lw=1.1, ls=(0, (2, 2)))
+ax.axvline(0, color=MUTED, lw=1.1)
+ax.set_yticks(y, names)
+# Aligned with the axes' right end, as it is wider than the axes and would spill past the figure's edge.
+ax.set_xlabel("correction slope / expert's\n(o: sideways offset, ^: heading error;\nbars: range over seeds)",
+              loc="right", multialignment="center")
+ax.set_title("How hard each policy corrects,\nrelative to the expert")
+fig.suptitle(f"Steering probe on {args.width:g} m straights, {args.budget // 1000}k labels, mean over seeds")
+plotstyle.save(fig, args.out_prefix.with_suffix(".png"))
 print(f"wrote {args.out_prefix.with_suffix('.png')} and {args.out_prefix.with_suffix('.csv')}")

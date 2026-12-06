@@ -24,6 +24,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.policy import MLPPolicy
 from racing_dagger.rollout import RacingEnv
 
@@ -63,27 +65,28 @@ groups = {
     "DAgger, 100k labels": [MLPPolicy.load(SWEEP / f"dagger_w2_N100000_seed{i}/policy.pt") for i in range(5)],
 }
 style = {
-    "expert": dict(color="#52514e", ls=(0, (4, 3)), lw=2),
-    "BC, 3k labels": dict(color="#86b6ef", lw=2),
-    "BC, 100k labels": dict(color="#104281", lw=2),
-    "DAgger, 100k labels": dict(color="#eb6834", lw=2),
+    "expert": dict(color=MUTED, ls=(0, (4, 3)), lw=2.6),
+    "BC, 3k labels": dict(color="#86b6ef", lw=2.6),
+    "BC, 100k labels": dict(color="#104281", lw=2.6),
+    "DAgger, 100k labels": dict(color="#eb6834", lw=2.6),
 }
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), facecolor="#fcfcfb")
+plotstyle.setup()
+fig, axes = plt.subplots(1, 2, figsize=(plotstyle.WIDTH, 5.6), facecolor=SURFACE, layout="constrained")
 for ax, xs, kind, xlabel in (
-    (axes[0], offsets, "lateral", "sideways offset from centerline (m), + is left; track edge at +-1 m"),
-    (axes[1], headings, "heading", "heading error (rad), + is pointing left of the track"),
+    (axes[0], offsets, "lateral", "sideways offset from centerline (m),\n+ is left; track edge at +-1 m"),
+    (axes[1], headings, "heading", "heading error (rad),\n+ is pointing left of the track"),
 ):
-    ax.set_facecolor("#fcfcfb")
-    ax.grid(True, color="#e4e3df", lw=0.8)
+    ax.set_facecolor(SURFACE)
+    ax.grid(True, color=GRID, lw=0.8)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.axhline(0, color="#b0afa8", lw=0.8)
-    ax.axvline(0, color="#b0afa8", lw=0.8)
+    ax.axhline(0, color="#b0afa8", lw=1.1)
+    ax.axvline(0, color="#b0afa8", lw=1.1)
     for name, policies in groups.items():
         curves = np.array([[probe(p, x, 0.0) if kind == "lateral" else probe(p, 0.0, x) for x in xs] for p in policies])
         for c in curves:
             if len(policies) > 1:
-                ax.plot(xs, c, color=style[name]["color"], lw=0.8, alpha=0.35)
+                ax.plot(xs, c, color=style[name]["color"], lw=1.1, alpha=0.35)
         ax.plot(xs, curves.mean(0), label=name, **style[name])
         if kind == "lateral":
             near = np.abs(xs) <= 0.3
@@ -93,10 +96,9 @@ for ax, xs, kind, xlabel in (
                   f"command at +0.8 m: {' '.join(f'{v:+.2f}' for v in far)}")
     ax.set_xlabel(xlabel)
     ax.set_ylabel("steering command (+ is left)")
-axes[0].set_title("Car placed off-center on a straight, pointing along the track", fontsize=10)
-axes[1].set_title("Car on the centerline of a straight, pointing off-angle", fontsize=10)
-axes[1].legend(fontsize=8, frameon=False)
-fig.suptitle("How policies steer on 2 m straights. Thick: mean over 5 seeds; thin: each seed.", fontsize=10)
-fig.tight_layout()
-fig.savefig(out, dpi=140, facecolor="#fcfcfb")
+axes[0].set_title("Car placed off-center on a straight,\npointing along the track")
+axes[1].set_title("Car on the centerline of a straight,\npointing off-angle")
+fig.legend(*axes[1].get_legend_handles_labels(), loc="outside lower center", ncol=4, frameon=False)
+fig.suptitle("How policies steer on 2 m straights. Thick: mean over 5 seeds; thin: each seed.")
+plotstyle.save(fig, out)
 print(f"wrote {out}")

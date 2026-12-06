@@ -35,7 +35,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
+from racing_dagger import plotstyle
 from racing_dagger.car import CarConfig
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -112,13 +114,11 @@ else:
         writer.writeheader()
         writer.writerows(rows)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 RAMP = ["#86b6ef", "#2a78d6", "#0a2a52"]
 widths = sorted(args.plot_widths, reverse=True)
 color = {w: RAMP[i % len(RAMP)] for i, w in enumerate(widths)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), facecolor=SURFACE)
+plotstyle.setup()
+fig, axes = plt.subplots(1, 2, figsize=(plotstyle.WIDTH, 6.0), facecolor=SURFACE, layout="constrained")
 for ax in axes:
     ax.set_facecolor(SURFACE)
     ax.grid(True, color=GRID, lw=0.8)
@@ -126,31 +126,32 @@ for ax in axes:
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("collection noise (fraction of full lock)")
-    # A tick at every simulated noise level, written as a plain decimal.
+    # A tick at every simulated noise level, written as a plain decimal; every other label is set
+    # a line lower, so that neighbours a third of a decade apart (0.005 and 0.01) do not collide.
     levels = sorted({r["noise"] for r in rows if r["noise"] > 0})
     ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(levels))
-    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, i: ("\n" if i % 2 else "") + f"{v:g}"))
     ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 # Track shapes do not depend on width, so the copying error is the same on every width.
 copy = [r for r in rows if r["width"] == widths[0] and r["noise"] > 0]
-axes[0].plot([r["noise"] for r in copy], [r["copy_mse_after_step20"] for r in copy], color="#eb6834", lw=2.2,
-             marker="o", ms=4, label="copy the wheel angle (any width)")
+axes[0].plot([r["noise"] for r in copy], [r["copy_mse_after_step20"] for r in copy], color="#eb6834", lw=2.6,
+             marker="o", ms=6, label="copy the wheel angle (any width)")
 for w in widths:
     sel = [r for r in rows if r["width"] == w and r["noise"] > 0]
     x = [r["noise"] for r in sel]
-    axes[0].plot(x, [r["bc_epsilon_10k"] for r in sel], color=color[w], lw=1.4, marker="s", ms=3,
+    axes[0].plot(x, [r["bc_epsilon_10k"] for r in sel], color=color[w], lw=1.8, marker="s", ms=5,
                  label=f"BC held-out error at 10k labels, {w:g} m")
-    axes[1].plot(x, [r["path_dev_median_over_halfwidth"] for r in sel], color=color[w], lw=1.8, marker="o", ms=4,
+    axes[1].plot(x, [r["path_dev_median_over_halfwidth"] for r in sel], color=color[w], lw=2.2, marker="o", ms=6,
                  label=f"{w:g} m")
 zero = rows[[r["noise"] for r in rows].index(0)]["copy_mse_after_step20"]
-axes[0].axhline(zero, color="#eb6834", lw=0.8, ls=(0, (2, 2)))
-axes[0].set_ylabel("mean squared error against the expert's label")
-axes[0].set_title("Copying the wheel angle stops paying off above ~0.005\n(dotted: copying error at noise 0)", fontsize=10)
-axes[1].set_ylabel("median distance from the noise-free path / half-width")
-axes[1].set_title("How far noisy expert rollouts leave the noise-free path\n(steps 20-200)", fontsize=10)
-axes[0].legend(fontsize=7.5, frameon=False)
-axes[1].legend(fontsize=7.5, frameon=False, title="track width", title_fontsize=7.5)
-fig.suptitle("What small collection noise changes in the expert's data", fontsize=10)
-fig.tight_layout()
-fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+axes[0].axhline(zero, color="#eb6834", lw=1.1, ls=(0, (2, 2)))
+axes[0].set_ylabel("mean squared error\nagainst the expert's label")
+axes[0].set_title("Copying the wheel angle stops\npaying off above ~0.005\n(dotted: copying error at noise 0)")
+axes[1].set_ylabel("median distance from the\nnoise-free path / half-width")
+axes[1].set_title("How far noisy expert rollouts\nleave the noise-free path\n(steps 20-200)")
+# The left panel's legend, under both panels where its long entries fit in two columns.
+fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncol=2, frameon=False)
+axes[1].legend(loc="upper left", frameon=False, title="track width")
+fig.suptitle("What small collection noise changes in the expert's data")
+plotstyle.save(fig, args.out_prefix.with_suffix(".png"))
 print(f"wrote {args.out_prefix.with_suffix('.csv')} and {args.out_prefix.with_suffix('.png')}")

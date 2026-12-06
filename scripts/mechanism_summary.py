@@ -29,6 +29,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.legend_handler import HandlerTuple
+
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
@@ -65,71 +69,89 @@ with open(out.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 PALETTE = ["#0b0b0b", "#8c8c8c", "#2a78d6", "#7fb1ea", "#eb6834", "#f2a37a", "#2e9e5b", "#8d5bd6",
            "#c9a227", "#d6457a"]
 color = {label: PALETTE[i % len(PALETTE)] for i, (label, _) in enumerate(settings)}
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
+plotstyle.setup()
+NCOLS = min(3, len(widths))
+NROWS = -(-len(widths) // NCOLS)
 
 
 def panel_grid():
-    fig, axes = plt.subplots(1, len(widths), figsize=(3.3 * len(widths), 3.6), sharey=True, squeeze=False,
-                             facecolor=SURFACE)
-    for ax in axes[0]:
+    """Up to three width panels per row; a slot left empty in the last row holds the legend."""
+    fig, grid = plt.subplots(NROWS, NCOLS, figsize=(plotstyle.WIDTH, 1.6 + 3.1 * NROWS), sharex=True,
+                             sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
+    flat = list(grid.flat)
+    for i, ax in enumerate(flat[:len(widths)]):
         ax.set_facecolor(SURFACE)
         ax.grid(True, color=GRID, lw=0.8)
         ax.spines[["top", "right"]].set_visible(False)
         ax.set_xscale("log")
-        ax.set_xlabel("labels")
-    return fig, axes[0]
+        if i + NCOLS >= len(widths):  # no panel below this one
+            ax.set_xlabel("labels")
+            ax.xaxis.set_tick_params(labelbottom=True)
+    for ax in flat[len(widths):]:
+        ax.axis("off")
+    return fig, flat[:len(widths)], flat[len(widths):]
 
 
-fig, axes = panel_grid()
+def legend(fig, axes, spare, handles, labels, **kwargs):
+    """The figure's legend: in the grid's empty slot if it has one, else under the panels."""
+    if spare:
+        # Long setting names take two lines, to fit the slot's width.
+        labels = [label.replace(", ", ",\n") if len(label) > 25 else label for label in labels]
+        spare[0].legend(handles, labels, loc="center", frameon=False, handlelength=2.4, **kwargs)
+    else:
+        fig.legend(handles, labels, loc="outside lower center", ncol=min(3, len(labels)), frameon=False, **kwargs)
+
+
+def ylabel(fig, axes, text):
+    if NROWS > 1:
+        fig.supylabel(text, fontsize=plotstyle.FONT, color=MUTED)
+    else:
+        axes[0].set_ylabel(text)
+
+
+fig, axes, spare = panel_grid()
+drawn = defaultdict(dict)  # setting -> method -> a line, for the legend
 for ax, w in zip(axes, widths):
     for label, _ in settings:
-        for method, ls, lw in (("bc", "-", 1.8), ("dagger", (0, (4, 3)), 1.2)):
+        for method, ls, lw in (("bc", "-", 2.2), ("dagger", (0, (4, 3)), 1.6)):
             sel = [r for r in rows if r["setting"] == label and r["method"] == method and r["width"] == w]
             if not sel or (method == "dagger" and args.dagger and label not in args.dagger):
                 continue
-            ax.plot([r["budget"] for r in sel], [100 * r["crash_free_mean"] for r in sel], color=color[label],
-                    ls=ls, lw=lw, marker="o" if method == "bc" else None, ms=3,
-                    label=f"{label}, {'BC' if method == 'bc' else 'DAgger'}")
-    ax.set_title(f"width {w:g} m", fontsize=10)
-axes[0].set_ylabel("crash-free (%)")
-legend = {}
-for ax in axes:
-    for h, l in zip(*ax.get_legend_handles_labels()):
-        legend.setdefault(l, h)
-handles, labels = list(legend.values()), list(legend)
-ncol = min(len(labels), 4 if len(labels) <= 8 else 5)
-rows_legend = -(-len(labels) // ncol)
-fig.legend(handles, labels, loc="lower center", ncol=ncol, fontsize=7.5, frameon=False)
-fig.suptitle("Behavior cloning (solid) and DAgger (dashed) under each setting, seeds 0-9, 200-step rollouts, "
-             "noise-free evaluation", fontsize=10)
-fig.tight_layout(rect=(0, 0.06 + 0.05 * rows_legend, 1, 0.94))
-fig.savefig(out.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+            line, = ax.plot([r["budget"] for r in sel], [100 * r["crash_free_mean"] for r in sel],
+                            color=color[label], ls=ls, lw=lw, marker="o" if method == "bc" else None, ms=4.5)
+            drawn[label].setdefault(method, line)
+    ax.set_title(f"width {w:g} m")
+ylabel(fig, axes, "crash-free (%)")
+# One entry per setting: its solid BC line, beside its dashed DAgger line where DAgger is drawn.
+labels = [label for label, _ in settings if label in drawn]
+handles = [tuple(drawn[label][m] for m in ("bc", "dagger") if m in drawn[label]) for label in labels]
+legend(fig, axes, spare, handles, labels, handler_map={tuple: HandlerTuple(ndivide=None, pad=0.4)},
+       title="BC solid, DAgger dashed")
+fig.suptitle(plotstyle.wrap("Behavior cloning (solid) and DAgger (dashed) under each setting, seeds 0-9, "
+                            "200-step rollouts, noise-free evaluation"))
+plotstyle.save(fig, out.with_suffix(".png"))
 
-fig, axes = panel_grid()
+fig, axes, spare = panel_grid()
 for ax, w in zip(axes, widths):
     for label, _ in settings:
         sel = [r for r in rows if r["setting"] == label and r["method"] == "bc" and r["width"] == w]
         if sel:
             ax.plot([r["budget"] for r in sel], [r["own_over_heldout_geomean"] for r in sel], color=color[label],
-                    lw=1.8, marker="o", ms=3, label=label)
+                    lw=2.2, marker="o", ms=4.5, label=label)
     ax.set_yscale("log")
-    ax.axhline(1, color=MUTED, lw=0.8, ls=(0, (2, 2)))
-    ax.set_title(f"width {w:g} m", fontsize=10)
-axes[0].set_ylabel("own-state / held-out error (BC)")
-legend = {}
+    ax.axhline(1, color=MUTED, lw=1.1, ls=(0, (2, 2)))
+    ax.set_title(f"width {w:g} m")
+ylabel(fig, axes, "own-state / held-out error (BC)")
+entries = {}
 for ax in axes:
     for h, l in zip(*ax.get_legend_handles_labels()):
-        legend.setdefault(l, h)
-handles, labels = list(legend.values()), list(legend)
-fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 7), fontsize=7.5, frameon=False)
-fig.suptitle("Behavior cloning: disagreement on its own driving states over held-out error on expert states "
-             "(geometric mean over seeds 0-9)", fontsize=10)
-fig.tight_layout(rect=(0, 0.1, 1, 0.94))
+        entries.setdefault(l, h)
+legend(fig, axes, spare, list(entries.values()), list(entries))
+fig.suptitle(plotstyle.wrap("Behavior cloning: disagreement on its own driving states over held-out error on "
+                            "expert states (geometric mean over seeds 0-9)"))
 second = out.with_name(out.name + "_own_over_heldout.png")
-fig.savefig(second, dpi=140, facecolor=SURFACE)
+plotstyle.save(fig, second)
 print(f"wrote {out.with_suffix('.png')}, {second} and {out.with_suffix('.csv')}")

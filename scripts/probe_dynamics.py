@@ -38,7 +38,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from matplotlib.lines import Line2D
 
+from racing_dagger import plotstyle
+from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.policy import MLPPolicy
 from racing_dagger.rollout import ObsConfig, RacingEnv, _where, sample_starts
 
@@ -172,15 +175,17 @@ with open(args.out_prefix.with_suffix(".csv"), "w", newline="") as f:
     writer.writeheader()
     writer.writerows(rows)
 
-SURFACE, MUTED, GRID = "#fcfcfb", "#52514e", "#e4e3df"
 PALETTE = ["#0b0b0b", "#8c8c8c", "#2a78d6", "#2e9e5b", "#eb6834", "#8d5bd6", "#c9a227", "#d6457a"]
 labels = [g[0] for g in groups if g[0] != "expert"]
 labels = list(dict.fromkeys(labels))
 color = {label: PALETTE[i % len(PALETTE)] for i, label in enumerate(labels)}
 color["expert"] = MUTED
-plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED})
-fig, axes = plt.subplots(1, 3, figsize=(15, 4.4), facecolor=SURFACE, gridspec_kw={"width_ratios": [1, 1.2, 1]})
+plotstyle.setup()
+# Two panels per row: the wheel-gain rows over the legend that the recovery and own-lap panels share,
+# beside those two panels.
+fig, axd = plt.subplot_mosaic([["gain", "recovery"], ["legend", "laps"]], figsize=(plotstyle.WIDTH, 8.8),
+                              facecolor=SURFACE, layout="constrained")
+axes = [axd["gain"], axd["recovery"], axd["laps"]]
 for ax in axes:
     ax.set_facecolor(SURFACE)
     ax.grid(True, color=GRID, lw=0.8)
@@ -191,36 +196,45 @@ y = np.arange(len(bc_rows))[::-1]
 ax = axes[0]
 for yi, r in zip(y, bc_rows):
     c = color[r["setting"]]
-    ax.plot([r["wheel_gain_min"], r["wheel_gain_max"]], [yi, yi], color=c, lw=1)
-    ax.plot(r["wheel_gain"], yi, "o", color=c, ms=6)
-ax.axvline(1, color=MUTED, lw=0.8, ls=(0, (2, 2)))
-ax.set_yticks(y, [r["setting"] if r["method"] == "expert" else f"BC, {r['setting']}" for r in bc_rows], fontsize=7.5)
-ax.set_xlabel("command per unit of wheel-angle input (1 = copies it)")
-ax.set_title("How much BC copies the wheel angle", fontsize=10)
+    ax.plot([r["wheel_gain_min"], r["wheel_gain_max"]], [yi, yi], color=c, lw=1.5)
+    ax.plot(r["wheel_gain"], yi, "o", color=c, ms=8)
+ax.axvline(1, color=MUTED, lw=1.1, ls=(0, (2, 2)))
+ax.set_yticks(y, [r["setting"] if r["method"] == "expert" else f"BC, {r['setting']}" for r in bc_rows])
+ax.set_xlabel("command per unit of wheel-angle\ninput (1 = copies it)")
+ax.set_title("How much BC copies\nthe wheel angle")
 
 ax = axes[1]
 steps = np.arange(80)
 for (label, method), curve in rec_curves.items():
     if method in ("bc", None):
-        ax.plot(steps, curve, color=color[label], lw=2 if method else 1.5,
+        ax.plot(steps, curve, color=color[label], lw=2.4 if method else 2,
                 ls="-" if method else (0, (4, 3)), label=label if method is None else f"BC, {label}")
 ax.set_yscale("log")
-ax.set_xlabel("steps after the wheel is turned to 0.1 of full lock")
+ax.set_xlabel("steps after the wheel is turned\nto 0.1 of full lock")
 ax.set_ylabel("mean |offset| / half-width")
-ax.set_title("Recovery from a steering error on a straight", fontsize=10)
-ax.legend(fontsize=7.5, frameon=False)
+ax.set_title("Recovery from a steering\nerror on a straight")
 
 ax = axes[2]
 for r in bc_rows:
-    ax.plot(r["own_offset_p95"], 100 * r["crash_free"], "o", color=color[r["setting"]], ms=7, alpha=0.85,
-            label=r["setting"] if r["method"] == "expert" else f"BC, {r['setting']}")
-ax.legend(fontsize=7, frameon=False, loc="lower left")
+    ax.plot(r["own_offset_p95"], 100 * r["crash_free"], "o", color=color[r["setting"]], ms=10, alpha=0.85)
 ax.set_xscale("log")
-ax.set_xlabel("95th percentile |offset| / half-width on its own drives")
+# Plain decimals at the labelled ticks, which fit where 2 x 10^-1 and the like crowd.
+ax.xaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
+ax.xaxis.set_minor_formatter(matplotlib.ticker.FuncFormatter(
+    lambda v, _: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 3, 4, 6) else ""))
+ax.set_xlabel("95th percentile |offset| / half-width\non its own drives")
 ax.set_ylabel("crash-free (%)")
-ax.set_title("How far BC strays on its own laps", fontsize=10)
-fig.suptitle(f"BC's closed-loop behavior on {args.width:g} m tracks, {args.budget // 1000}k labels, "
-             f"mean over seeds 0-{args.seeds - 1}", fontsize=10)
-fig.tight_layout()
-fig.savefig(args.out_prefix.with_suffix(".png"), dpi=140, facecolor=SURFACE)
+ax.set_title("How far BC strays\non its own laps")
+
+# One legend for the recovery curves (lines) and the own-lap dots (markers), which share colors.
+handles = [Line2D([], [], color=color[r["setting"]], lw=2.4 if r["method"] == "bc" else 2,
+                  ls="-" if r["method"] == "bc" else (0, (4, 3)), marker="o", ms=8,
+                  label=r["setting"] if r["method"] == "expert" else f"BC, {r['setting']}") for r in bc_rows]
+axd["legend"].axis("off")
+# Right-aligned with the gain panel, so it reaches left into the empty space under its row labels.
+axd["legend"].legend(handles=handles, loc="center right", bbox_to_anchor=(1, 0.5), frameon=False,
+                     handlelength=3).set_in_layout(False)
+fig.suptitle(plotstyle.wrap(f"BC's closed-loop behavior on {args.width:g} m tracks, {args.budget // 1000}k labels, "
+                            f"mean over seeds 0-{args.seeds - 1}"))
+plotstyle.save(fig, args.out_prefix.with_suffix(".png"))
 print(f"wrote {args.out_prefix.with_suffix('.png')} and {args.out_prefix.with_suffix('.csv')}")
