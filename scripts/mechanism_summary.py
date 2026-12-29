@@ -19,7 +19,6 @@ cover); --dagger draws DAgger only for those settings (default: all).
 
 import argparse
 import csv
-import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -33,6 +32,7 @@ from matplotlib.legend_handler import HandlerTuple
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
@@ -46,11 +46,10 @@ settings = [(a.split("=", 1)[0], Path(a.split("=", 1)[1])) for a in args.setting
 
 runs = defaultdict(list)  # (label, method, width, budget) -> list of (crash_free, own, heldout)
 for label, root in settings:
-    for report in root.glob("*/report.json"):
-        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
+    for name, r in load_reports(root).items():
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", name)
         if int(m[4]) not in SEEDS:
             continue
-        r = json.loads(report.read_text())
         runs[(label, m[1], float(m[2]), int(m[3]))].append(
             (r["eval"]["crash_free"], r["eval"]["learner_state_mse"], r["train"]["val_mse"]))
 # Only widths that more than two settings cover; the baselines alone also have 8 m.

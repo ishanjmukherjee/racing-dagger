@@ -9,8 +9,9 @@
 # size, all at once on its own cores, so the plan should have at most
 # N x cpus-per-task lines for everything to run in one wave. Wall time is set
 # by the slowest single run: a DAgger run trains 10 networks one after
-# another. A run whose report.json exists is skipped, so resubmitting the same
-# plan resumes an interrupted sweep.
+# another. A run that already has a report, in its own directory or in
+# the sweep's reports.jsonl.gz, is skipped, so resubmitting the same plan resumes
+# an interrupted sweep.
 #
 # Width 8 m reads data/tracks; any other width w reads data/tracks_w<w>.
 # EXTRA_ARGS is appended to every run's command line, e.g.
@@ -35,6 +36,7 @@
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
+source scripts/finished_runs.sh
 OUT=${OUT:-outputs/sweep_bc_dagger}
 PLAN=${PLAN:-$OUT/plan.txt}
 TASK=${SLURM_ARRAY_TASK_ID:-0}
@@ -53,8 +55,9 @@ for ((i = TASK; i < ${#plan[@]}; i += NTASKS)); do
   read -r method width labels seed out extra <<< "${plan[$i]}"
   out=${out:-$OUT}
   mkdir -p "$out"
-  run="$out/${method}_w${width}_N${labels}_seed${seed}"
-  [[ -f "$run/report.json" ]] && continue
+  name="${method}_w${width}_N${labels}_seed${seed}"
+  finished "$out" "$name" && continue
+  run="$out/$name"
   tracks=data/tracks_w$width
   [[ $width == 8 ]] && tracks=data/tracks
   module=$([[ $method == bc ]] && echo train || echo dagger)

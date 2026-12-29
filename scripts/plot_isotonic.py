@@ -9,7 +9,6 @@ needed from: it interpolates linearly in log(labels) between fitted budgets.
 Usage: uv run python scripts/plot_isotonic.py SWEEP_DIR OUT.png [TITLE_TAG]
 """
 
-import json
 import re
 import sys
 from collections import defaultdict
@@ -23,14 +22,15 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
 tag = f" [{sys.argv[3]}]" if len(sys.argv) > 3 else ""
 
 runs = defaultdict(list)  # (method, width, budget) -> crash-free % per seed
-for report in root.glob("*/report.json"):
-    m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
-    runs[(m[1], float(m[2]), int(m[3]))].append(100 * json.loads(report.read_text())["eval"]["crash_free"])
+for name, r in load_reports(root).items():
+    m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", name)
+    runs[(m[1], float(m[2]), int(m[3]))].append(100 * r["eval"]["crash_free"])
 
 widths = sorted({k[1] for k in runs}, reverse=True)
 

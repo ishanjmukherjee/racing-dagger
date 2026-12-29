@@ -29,7 +29,6 @@ separable where they overlap.
 Usage: uv run python scripts/fig3_grid.py OUT.png NOISE=SWEEP_DIR [NOISE=SWEEP_DIR ...]
 """
 
-import json
 import re
 import sys
 from collections import defaultdict
@@ -44,6 +43,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 out = Path(sys.argv[1])
 sweeps = [(float(a.split("=", 1)[0]), Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
@@ -51,9 +51,8 @@ sweeps = [(float(a.split("=", 1)[0]), Path(a.split("=", 1)[1])) for a in sys.arg
 data = {}  # noise -> (method, width, budget) -> {"learner": [...], "val": [...]}
 for noise, root in sweeps:
     runs = defaultdict(lambda: {"learner": [], "val": []})
-    for report in root.glob("*/report.json"):
-        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
-        r = json.loads(report.read_text())
+    for name, r in load_reports(root).items():
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", name)
         runs[(m[1], float(m[2]), int(m[3]))]["learner"].append(r["eval"]["learner_state_mse"])
         runs[(m[1], float(m[2]), int(m[3]))]["val"].append(r["train"]["val_mse"])
     data[noise] = runs

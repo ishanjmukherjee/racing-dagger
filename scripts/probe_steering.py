@@ -28,8 +28,10 @@ from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.policy import MLPPolicy
 from racing_dagger.rollout import RacingEnv
+from racing_dagger.runs import require_runs
 
 SWEEP, out = Path(sys.argv[1]), Path(sys.argv[2])
+require_runs(SWEEP)
 
 env = RacingEnv.from_split("data/tracks_w2/test.npz")
 t = env.tracks

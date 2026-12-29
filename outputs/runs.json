@@ -1,0 +1,114 @@
+{
+  "sweep_bc_dagger": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 240
+  },
+  "sweep_drivesel": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 300
+  },
+  "sweep_h200": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_dagger_old_rounds": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 90
+  },
+  "sweep_h200_jitter0.002": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_h200_jitter0.01": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_h200_noise0.0005": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.002": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.005": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.01": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.025": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.05": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 84
+  },
+  "sweep_h200_noise0.1": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 84
+  },
+  "sweep_h200_noise0.15": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 84
+  },
+  "sweep_h200_noise0.2": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.3": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.4": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.5": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_noise0.7": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 1620
+  },
+  "sweep_h200_nosteer": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 500
+  },
+  "sweep_h200_nosteer_noise0.002": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 500
+  },
+  "sweep_h200_starts": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_h200_steerjitter0.0005": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_h200_steerjitter0.002": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_h200_steerjitter0.01": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 250
+  },
+  "sweep_radius": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 36
+  },
+  "sweep_rw": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 72
+  },
+  "sweep_width": {
+    "commit": "715c68f541e752d04f8e25aa1709cb868355f705",
+    "n_runs": 36
+  }
+}

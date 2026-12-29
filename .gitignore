@@ -12,8 +12,12 @@ wheels/
 # macOS
 .DS_Store
 
-# Granular logs and temporary files among the outputs; reports, results,
-# checkpoints and figures in outputs/ are tracked
+# Run directories (reports, checkpoints, per-car results) are kept in the commits
+# listed in outputs/runs.json; see scripts/fetch_runs.py and scripts/archive_runs.py.
+# Reports, summaries and figures in outputs/ are tracked.
+outputs/sweep_*/*_seed*/
+
+# Granular logs and temporary files among the outputs
 outputs/**/*.log
 outputs/**/*.tmp.npz
 

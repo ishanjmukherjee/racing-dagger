@@ -25,7 +25,6 @@ writes OUT_PREFIX.csv and OUT_PREFIX.png. The figure shows only --plot-widths;
 
 import argparse
 import csv
-import json
 from pathlib import Path
 
 import matplotlib
@@ -39,6 +38,7 @@ from racing_dagger import plotstyle
 from racing_dagger.car import CarConfig
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
+from racing_dagger.runs import load_reports
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
@@ -75,7 +75,7 @@ def drive(env, starts, seed):
 
 def bc_epsilon(w, noise):
     root = Path("outputs/sweep_h200" if noise == 0 else f"outputs/sweep_h200_noise{noise:g}")
-    vals = [json.loads(p.read_text())["train"]["val_mse"] for p in root.glob(f"bc_w{w:g}_N10000_seed*/report.json")]
+    vals = [r["train"]["val_mse"] for name, r in load_reports(root).items() if name.startswith(f"bc_w{w:g}_N10000_seed")]
     return float(np.mean(vals)) if vals else float("nan")
 
 

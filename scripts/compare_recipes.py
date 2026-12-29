@@ -12,7 +12,6 @@ OLD_NAME and NEW_NAME label the two sweeps in the figure and table.
 Usage: uv run python scripts/compare_recipes.py OLD_SWEEP_DIR NEW_SWEEP_DIR OUT.png [OLD_NAME NEW_NAME]
 """
 
-import json
 import re
 import sys
 from collections import defaultdict
@@ -26,6 +25,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 old_dir, new_dir, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 old_name = sys.argv[4] if len(sys.argv) > 4 else "checkpoint by validation (old)"
@@ -34,9 +34,8 @@ new_name = sys.argv[5] if len(sys.argv) > 5 else "checkpoint by driving (new)"
 
 def load(root):
     runs = defaultdict(list)
-    for report in root.glob("*/report.json"):
-        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
-        r = json.loads(report.read_text())
+    for name, r in load_reports(root).items():
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", name)
         runs[(m[1], float(m[2]), int(m[3]))].append(r)
     return runs
 

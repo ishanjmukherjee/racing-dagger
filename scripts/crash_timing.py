@@ -43,6 +43,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import run_files
 
 out = Path(sys.argv[1])
 sweeps = [(a.split("=", 1)[0], Path(a.split("=", 1)[1])) for a in sys.argv[2:]]
@@ -53,7 +54,7 @@ LOW, HIGH = 0.005, 0.5
 def load(root):
     """Per (method, width): crash steps, censoring steps, and mean validation error."""
     cars = defaultdict(lambda: {"event": [], "time": [], "eps": []})
-    for npz in root.glob("*/eval_cars.npz"):
+    for npz in run_files(root, "eval_cars.npz"):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
         d = np.load(npz)
         g = cars[(m[1], float(m[2]))]

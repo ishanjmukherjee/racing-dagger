@@ -11,7 +11,6 @@ Usage:
 """
 
 import argparse
-import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -25,6 +24,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out", type=Path)
@@ -38,11 +38,10 @@ sweeps = [(float(a.split("=", 1)[0]), Path(a.split("=", 1)[1])) for a in args.sw
 data, rounds = {}, {}
 for noise, root in sweeps:
     runs = defaultdict(list)
-    for report in root.glob("*/report.json"):
-        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)$", report.parent.name)
+    for name, r in load_reports(root).items():
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)$", name)
         if not m:
             continue
-        r = json.loads(report.read_text())
         key = (m[1], float(m[2]), int(m[3]))
         runs[key].append(100 * r["eval"]["crash_free"])
         if m[1] == "dagger":

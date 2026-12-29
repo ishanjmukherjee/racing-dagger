@@ -2,8 +2,8 @@
 # Write the list of sweep runs that still lack a report, one per line:
 #   method width labels seed [LINE_SUFFIX]
 # The grid comes from METHODS, WIDTHS, BUDGETS and SEEDS (space-separated);
-# runs whose report.json already exists under OUT are left out, so the plan
-# covers only new work. sweep_bc_dagger.sbatch reads this file.
+# runs that already have a report under OUT, in their own directory or in its
+# reports.jsonl.gz, are left out, so the plan covers only new work. sweep_bc_dagger.sbatch reads this file.
 #
 # LINE_SUFFIX, if set, is appended to every line: an output directory
 # followed by extra arguments for those runs. Plans for several settings can
@@ -15,6 +15,7 @@
 #     scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
 
 set -euo pipefail
+source "$(dirname "$0")/finished_runs.sh"
 OUT=${OUT:-outputs/sweep_bc_dagger}
 METHODS=${METHODS:-"dagger bc"}
 WIDTHS=${WIDTHS:-"8 3 2"}
@@ -26,7 +27,7 @@ for method in $METHODS; do
   for labels in $BUDGETS; do
     for width in $WIDTHS; do
       for seed in $SEEDS; do
-        [[ -f "$OUT/${method}_w${width}_N${labels}_seed${seed}/report.json" ]] && continue
+        finished "$OUT" "${method}_w${width}_N${labels}_seed${seed}" && continue
         echo "$method $width $labels $seed${LINE_SUFFIX:+ $LINE_SUFFIX}"
       done
     done

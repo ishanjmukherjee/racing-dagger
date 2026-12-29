@@ -8,7 +8,6 @@ using seeds 0-4 and seeds 0-24.
 Usage: uv run python scripts/seed_noise.py SWEEP_DIR
 """
 
-import json
 import re
 import sys
 from collections import defaultdict
@@ -16,11 +15,15 @@ from pathlib import Path
 
 import numpy as np
 
+from racing_dagger.runs import load_reports
+
 root = Path(sys.argv[1])
 cf = defaultdict(dict)  # (width, budget) -> {seed: crash_free %}
-for report in root.glob("bc_*/report.json"):
-    m = re.match(r"bc_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
-    cf[(float(m[1]), int(m[2]))][int(m[3])] = 100 * json.loads(report.read_text())["eval"]["crash_free"]
+for name, r in load_reports(root).items():
+    m = re.match(r"bc_w([\d.]+)_N(\d+)_seed(\d+)", name)
+    if not m:
+        continue
+    cf[(float(m[1]), int(m[2]))][int(m[3])] = 100 * r["eval"]["crash_free"]
 
 widths = sorted({k[0] for k in cf}, reverse=True)
 budgets = sorted({k[1] for k in cf})

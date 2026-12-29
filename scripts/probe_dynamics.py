@@ -44,6 +44,7 @@ from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.policy import MLPPolicy
 from racing_dagger.rollout import ObsConfig, RacingEnv, _where, sample_starts
+from racing_dagger.runs import require_runs
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out_prefix", type=Path)
@@ -132,6 +133,7 @@ rows, rec_curves = [], {}
 groups = [("expert", None, [None])]
 for item in args.settings:
     label, root = item.split("=", 1)
+    require_runs(root)
     for method in ("bc", "dagger"):
         paths = [Path(root) / f"{method}_w{args.width:g}_N{args.budget}_seed{i}/policy.pt" for i in range(args.seeds)]
         paths = [p for p in paths if p.exists()]

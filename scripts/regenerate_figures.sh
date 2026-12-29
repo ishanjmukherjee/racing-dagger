@@ -3,13 +3,10 @@
 #
 # Module demos, expert calibrations and track grids are recomputed from
 # scratch (seconds to a few minutes on a laptop). Sweep figures are redrawn
-# from the reports already in outputs/sweep_*; nothing is retrained. The
-# steering probe needs the 2 m policies of outputs/sweep_bc_dagger, and the
-# disagreement-over-time and horizon figures need disagreement.npz files from
-# scripts/reeval_disagreement.py.
-#
-# Not regenerated here: each run's curve.png, written once by train.py while
-# training.
+# from the reports in outputs/sweep_*/reports.jsonl.gz; nothing is retrained.
+# The steering and dynamics probes need trained policies, and the crash-timing,
+# disagreement and horizon figures need per-run .npz files, so the run
+# directories of the sweeps they read are downloaded first (scripts/fetch_runs.py).
 #
 # Usage, from the repository root: scripts/regenerate_figures.sh
 
@@ -19,6 +16,10 @@ PY="uv run python"
 O=outputs
 NOISES="0 0.0005 0.002 0.005 0.01 0.025 0.2 0.3 0.4 0.5 0.7"
 sweep_dir() { [[ $1 == 0 ]] && echo $O/sweep_h200 || echo $O/sweep_h200_noise$1; }
+
+# Run directories that the crash-timing, disagreement, horizon and probe figures read.
+$PY scripts/fetch_runs.py $O/sweep_bc_dagger $O/sweep_h200 $O/sweep_h200_noise{0.0005,0.002,0.005,0.2} \
+  $O/sweep_h200_nosteer $O/sweep_h200_steerjitter0.01 $O/sweep_h200_starts
 
 # Module demos and track grids.
 $PY -m racing_dagger.car --out $O/car_demo.png

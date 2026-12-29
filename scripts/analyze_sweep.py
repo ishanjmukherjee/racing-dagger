@@ -40,6 +40,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, INK, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 args = [a for a in sys.argv[1:] if a != "--simple-fig1"]
 SIMPLE_FIG1 = "--simple-fig1" in sys.argv
@@ -50,9 +51,8 @@ out.mkdir(parents=True, exist_ok=True)
 
 # runs[(method, width, labels)] -> list of dicts, one per seed
 runs = defaultdict(list)
-for report in sorted(root.glob("*/report.json")):
-    m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", report.parent.name)
-    r = json.loads(report.read_text())
+for name, r in load_reports(root).items():
+    m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", name)
     e = r["eval"]
     runs[(m[1], float(m[2]), int(m[3]))].append(
         {

@@ -61,6 +61,7 @@ from scipy.optimize import nnls
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, SURFACE
+from racing_dagger.runs import run_files
 
 L = 4.0
 
@@ -94,7 +95,7 @@ noises = []
 for item in args.sweeps:
     noise, root = setting(item.split("=", 1)[0]), Path(item.split("=", 1)[1])
     noises.append(noise)
-    for npz in root.glob(f"*/{args.name}"):
+    for npz in run_files(root, args.name):
         m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)", npz.parent.name)
         d = np.load(npz)
         g = agg[(noise, m[1], float(m[2]), int(m[3]))]

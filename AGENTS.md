@@ -9,6 +9,10 @@
 ## Outputs
 
 - Outputs in `outputs/` (CSVs, PNGs and other results) go with the code that generates them: commit and push them together with that code.
+- The exception is run directories, `outputs/sweep_*/*_seed*/` (report, checkpoint and per-car results of one training run). There are tens of thousands of files in them, so `main` ignores them and tracks each sweep's `reports.jsonl.gz` (all its `report.json` files) and `outputs/runs.json` (the commit holding its run directories) instead. Don't force-add them.
+- `scripts/fetch_runs.py outputs/<sweep>` restores a sweep's run directories; add `--curves` for the older sweeps' `curve.png`. Reports need no fetch: read them with `racing_dagger.runs.load_reports`. Read per-run `.npz` files with `runs.run_files`, or call `runs.require_runs` before loading checkpoints; both fail if a sweep isn't fully on disk instead of silently using part of it.
+- After a new sweep, or after adding files to an old one, `scripts/archive_runs.py outputs/<sweep>` commits its run directories to the branch `runs/<sweep>` and updates the tracked files. Push that branch along with the analysis, and never delete or rewrite `runs/*` branches.
+- The sweeps up to December 2026 are in commit 715c68f54 of `main`. Rewriting `main`'s history would lose them unless they are archived again first.
 
 ## Figures
 
@@ -16,7 +20,7 @@ Figures are sized to be read on a desktop, at the width of a text column (about 
 
 ## Reproducing figures
 
-`scripts/regenerate_figures.sh` rebuilds every committed figure and summary from the reports, checkpoints and re-evaluations in `outputs/`. It trains nothing.
+`scripts/regenerate_figures.sh` rebuilds every committed figure and summary from the sweeps' reports, checkpoints and re-evaluations, first downloading the run directories it needs. It trains nothing.
 
 Committed sweeps, all with 200-step collection rollouts (`--horizon 200`) unless named otherwise:
 
@@ -35,7 +39,7 @@ Analysis scripts beyond `analyze_sweep.py`:
 - `scripts/noise_summary.py`: R against collection noise for every width and level.
 - `scripts/performance_grid.py`: crash-free rate against labels, one row per collection noise level and one column per width, optionally with 10th-90th percentile bands across seeds.
 - `scripts/isotonic_grid.py`: the isotonic fit the exchange rate is read from against the raw mean crash-free rate, in the same grid.
-- `scripts/reeval_disagreement.py`: re-drives saved policies with the expert labelling every step and stores per-step disagreement (`disagreement.npz`, or `--laps 4 --name disagreement_4laps.npz`).
+- `scripts/reeval_disagreement.py`: re-drives saved policies (fetch their run directories first) with the expert labelling every step and stores per-step disagreement (`disagreement.npz`, or `--laps 4 --name disagreement_4laps.npz`).
 - `scripts/disagreement_scaling.py`, `scripts/crash_model.py`: fit how cumulative disagreement grows with time T, counting only cars still driving or charging crashed cars the maximum loss (4 per step) for the rest of the drive, and split the crash-penalty fit B = aT + bT² into the crash term L·h·T²/2 and the rest.
 - `scripts/exponent_vs_labels.py`: the fitted exponent (crashed cars charged) against label budget, from `disagreement_scaling.py`'s CSV.
 - `scripts/horizon_exchange.py`: R when performance is survival to step T rather than one lap.
@@ -142,7 +146,7 @@ uv run python -m racing_dagger.rollout --out outputs/rollout_demo.png   # expert
 
 **Observation and data switches.** `--no-steer-obs` (both commands) leaves the wheel angle out of the observation, giving 9 inputs instead of 10. `--start-lateral` and `--start-heading` (both commands) start collection rollouts up to that far off the centerline and off its direction. `--obs-jitter` and `--steer-jitter` (behavior cloning only) add fresh Gaussian noise to every training input, or only to the wheel-angle input, on each minibatch, leaving labels unchanged. Reports record all of them in `args`, and `reeval_disagreement.py` rebuilds each run's observation from there.
 
-The training command collects expert data in 50-step rollouts by default, trains, evaluates 500 cars for 1 lap, and writes `report.json`, `eval_cars.npz`, `policy.pt` and `curve.png`.
+The training command collects expert data in 50-step rollouts by default, trains, evaluates 500 cars for 1 lap, and writes `report.json`, `eval_cars.npz`, `policy.pt` and `history.npz` (losses and learning rate at each evaluation). `--curve` also draws `curve.png`.
 
 ```bash
 uv run python -m racing_dagger.train --labels 10000 --tracks-dir data/tracks_w3 --out outputs/bc   # BC, then drive on test tracks
@@ -160,14 +164,16 @@ Small budgets get fewer rounds. Round 0 trains on its own data, so it needs two 
 
 ### Exchange-rate sweep
 
-`scripts/plan_sweep.sh` lists the runs of a grid (methods, track widths, label budgets, seeds) that don't have a report yet, one per line. `scripts/sweep_bc_dagger.sbatch` runs such a plan as a Slurm job array, one single-threaded run per core, each array task taking every N-th line so tasks share DAgger and behavior-cloning work. Width 8 m reads `data/tracks`; any other width `w` reads `data/tracks_w<w>`. A plan line may end with its own output directory and extra arguments (`LINE_SUFFIX` in `plan_sweep.sh`), so plans for several settings, such as noise levels, can be concatenated and run as one job. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
+`scripts/plan_sweep.sh` lists the runs of a grid (methods, track widths, label budgets, seeds) that don't have a report yet, in a run directory or in `reports.jsonl.gz`, one per line. `scripts/sweep_bc_dagger.sbatch` runs such a plan as a Slurm job array, one single-threaded run per core, each array task taking every N-th line so tasks share DAgger and behavior-cloning work. Width 8 m reads `data/tracks`; any other width `w` reads `data/tracks_w<w>`. A plan line may end with its own output directory and extra arguments (`LINE_SUFFIX` in `plan_sweep.sh`), so plans for several settings, such as noise levels, can be concatenated and run as one job. `scripts/analyze_sweep.py` turns the reports into the exchange rate R = BC labels / DAgger labels needed for each crash-free level, and draws performance, exchange-rate and imitation-error figures.
 
 ```bash
 # on the cluster, from the repo root
 WIDTHS="8 3 2.5 2" BUDGETS="1000 2000 3000 10000 30000 100000" scripts/plan_sweep.sh > outputs/sweep_bc_dagger/plan.txt
 n=$(wc -l < outputs/sweep_bc_dagger/plan.txt)
 sbatch --array=0-19 --cpus-per-task=$(( (n + 19) / 20 )) scripts/sweep_bc_dagger.sbatch
-# locally, after copying the reports back
+# then record the run directories and push the branch it prints
+uv run python scripts/archive_runs.py outputs/sweep_bc_dagger
+# locally, after pulling
 uv run python scripts/analyze_sweep.py outputs/sweep_bc_dagger outputs/sweep_bc_dagger/analysis
 ```
 

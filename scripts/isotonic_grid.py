@@ -11,7 +11,6 @@ Usage:
 """
 
 import argparse
-import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -25,6 +24,7 @@ import numpy as np
 
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
+from racing_dagger.runs import load_reports
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("out", type=Path)
@@ -49,10 +49,10 @@ def isotonic(ys):
 data = {}
 for noise, root in sweeps:
     runs = defaultdict(list)
-    for report in root.glob("*/report.json"):
-        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)$", report.parent.name)
+    for name, r in load_reports(root).items():
+        m = re.match(r"(bc|dagger)_w([\d.]+)_N(\d+)_seed(\d+)$", name)
         if m:
-            runs[(m[1], float(m[2]), int(m[3]))].append(100 * json.loads(report.read_text())["eval"]["crash_free"])
+            runs[(m[1], float(m[2]), int(m[3]))].append(100 * r["eval"]["crash_free"])
     data[noise] = runs
 
 noises = [n for n, _ in sweeps]

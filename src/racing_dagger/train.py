@@ -330,6 +330,12 @@ def selection_split(
     return torch.arange(k - n_select, device=env.device), DrivingSelector(select_env or env, held_out, seed=seed)
 
 
+def save_history(history: list[dict], path: Path) -> None:
+    """One array per column of the training history, NaN where an evaluation lacks the column."""
+    columns = dict.fromkeys(k for h in history for k in h)
+    np.savez_compressed(path, **{k: np.array([h.get(k, math.nan) for h in history]) for k in columns})
+
+
 def plot_curve(history: list[dict], best_step: int, ray_val: float, title: str, path: Path) -> None:
     """Training loss and validation error against gradient step, with the kept checkpoint and the ray policy."""
     import matplotlib
@@ -390,6 +396,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--eval-cars", type=int, default=500)
     parser.add_argument("--eval-laps", type=float, default=1.0)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--curve", action="store_true", help="also draw curve.png from the training history")
     parser.add_argument("--out", type=Path, default=Path("outputs/bc"))
     args = parser.parse_args(argv)
 
@@ -435,6 +442,7 @@ def main(argv: list[str] | None = None) -> None:
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     np.savez_compressed(args.out / "eval_cars.npz", **per_car)
     result.policy.save(args.out / "policy.pt")
+    save_history(result.history, args.out / "history.npz")
 
     r, e = result, eval_summary
     print(
@@ -447,10 +455,11 @@ def main(argv: list[str] | None = None) -> None:
         f"learner-state mse {e['learner_state_mse']:.6f}"
     )
 
-    plot_curve(r.history, r.best_step, ray_val,
-               f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}",
-               args.out / "curve.png")
-    print(f"wrote {args.out}/report.json, eval_cars.npz, policy.pt and curve.png")
+    if args.curve:
+        plot_curve(r.history, r.best_step, ray_val,
+                   f"BC on {args.labels} labels, noise {args.noise:g}, width {args.width} depth {args.depth}",
+                   args.out / "curve.png")
+    print(f"wrote {args.out}/report.json, eval_cars.npz, policy.pt, history.npz{', curve.png' * args.curve}")
 
 
 if __name__ == "__main__":

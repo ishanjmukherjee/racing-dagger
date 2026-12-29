@@ -45,6 +45,7 @@ from racing_dagger import plotstyle
 from racing_dagger.car import CarConfig
 from racing_dagger.plotstyle import GRID, MUTED, SURFACE
 from racing_dagger.rollout import RacingEnv, _where, sample_starts
+from racing_dagger.runs import load_reports
 
 LEVELS = (0.8, 0.85, 0.9, 0.95)
 # Noise levels span 0.0005 to 0.7 plus 0, so noise axes are linear below
@@ -138,12 +139,12 @@ for xkind in ("noise", "reach"):
     plt.close(fig)
 
 # Companion figure: mean crash-free rate at small budgets against noise.
-sweep_dirs = {float(a.split("=")[0]): Path(a.split("=")[1]).parent for a in sys.argv[3:]}
+sweep_reports = {float(a.split("=")[0]): load_reports(Path(a.split("=")[1]).parent) for a in sys.argv[3:]}
 
 
 def mean_crash_free(method, w, budget, n):
-    vals = [json.loads(f.read_text())["eval"]["crash_free"]
-            for f in sweep_dirs[n].glob(f"{method}_w{w:g}_N{budget}_seed*/report.json")]
+    vals = [r["eval"]["crash_free"] for name, r in sweep_reports[n].items()
+            if name.startswith(f"{method}_w{w:g}_N{budget}_seed")]
     return 100 * np.mean(vals) if vals else np.nan
 
 

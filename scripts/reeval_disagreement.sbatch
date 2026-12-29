@@ -3,6 +3,7 @@
 #
 # PLAN lists run directories, one per line. Each array task takes every N-th
 # line and runs one process per core; see scripts/reeval_disagreement.py.
+# The run directories must be on disk (scripts/fetch_runs.py for archived sweeps).
 # From the repository root:
 #   ls -d outputs/sweep_h200/{bc,dagger}_* | grep -v '\.log$' > outputs/reeval_plan.txt
 #   sbatch --array=0-19 --cpus-per-task=16 --export=ALL,PLAN=outputs/reeval_plan.txt \

@@ -51,10 +51,17 @@ More: [the table's settings across budgets](outputs/mechanism/bc_settings_main.p
 
 ## Using the code
 
+Clone without the history, which is about 2 GB:
+
+```bash
+git clone --depth 1 https://github.com/ishanjmukherjee/racing-dagger.git
+```
+
 ```bash
 uv run pytest
 uv run python -m racing_dagger.train  --tracks-dir data/tracks_w3 --labels 10000 --horizon 200 --out outputs/bc
 uv run python -m racing_dagger.dagger --tracks-dir data/tracks_w3 --labels 10000 --horizon 200 --out outputs/dagger
+uv run python scripts/fetch_runs.py outputs/sweep_h200   # a sweep's checkpoints and per-car results
 scripts/regenerate_figures.sh   # every committed figure, from committed results
 ```
 
