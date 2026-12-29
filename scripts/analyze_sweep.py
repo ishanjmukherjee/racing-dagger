@@ -19,7 +19,8 @@ budget, or DAgger never reaches, gives none.
 
 With ``--simple-fig1``, Figure 1 leaves out the dots for single seeds, the
 hollow markers for DAgger budgets too small for 10 rounds, and all but the
-start of its title.
+start of its title, and is also drawn in the shape of a link preview image, as
+``fig1_performance_wide.png``.
 
 Usage: uv run python scripts/analyze_sweep.py SWEEP_DIR OUT_DIR [TITLE_TAG] [--simple-fig1]
 """
@@ -177,12 +178,12 @@ def label(n):
     return f"{n / 1000:g}k" if n >= 1000 else str(n)
 
 
-def panels(n):
-    """A grid of up to three panels per row; returns the figure and a flat list of used axes."""
+def panels(n, size=None):
+    """A grid of up to three panels per row, `size` inches; returns the figure and a flat list of used axes."""
     ncols = min(3, n)
     nrows = -(-n // ncols)
-    fig, grid = plt.subplots(nrows, ncols, figsize=(plotstyle.WIDTH, 1.4 + 3.0 * nrows), sharey=True,
-                             squeeze=False, facecolor=SURFACE, layout="constrained")
+    fig, grid = plt.subplots(nrows, ncols, figsize=size or (plotstyle.WIDTH, 1.4 + 3.0 * nrows),
+                             sharey=True, squeeze=False, facecolor=SURFACE, layout="constrained")
     flat = list(grid.flat)
     for ax in flat[n:]:
         ax.axis("off")
@@ -204,46 +205,58 @@ def budget_axis(ax, bs):
     ax.set_xlabel("expert labels")
 
 
-# Figure 1: performance curves.
-fig, axes = panels(len(WIDTHS))
-for ax, w in zip(axes, WIDTHS):
-    style(ax)
-    ax.axhline(100, color=MUTED, lw=1, ls=(0, (4, 3)))
-    for method, shift in (("bc", 0.95), ("dagger", 1.05)):
-        c = METHOD_COLOR[method]
-        bs = budgets(w)
-        means, lo, hi = [], [], []
-        for n in bs:
-            v = 100 * np.array([r["crash_free"] for r in runs[(method, w, n)]])
-            if not SIMPLE_FIG1:
-                ax.scatter([n * shift] * len(v), v, s=22, color=c, alpha=0.4, edgecolor=SURFACE, lw=1, zorder=3)
-            means.append(v.mean()); lo.append(v.min()); hi.append(v.max())
-        ax.fill_between(bs, lo, hi, color=c, alpha=0.10, lw=0)
-        ax.plot(bs, means, color=c, lw=2, zorder=4, label=METHOD_NAME[method])
-        # Hollow markers: DAgger used fewer than 10 rounds at this budget.
-        few = np.array([not SIMPLE_FIG1 and method == "dagger"
-                        and min(r["rounds"] for r in runs[(method, w, n)]) < 10 for n in bs])
-        ax.scatter(np.array(bs)[~few], np.array(means)[~few], s=50, color=c, edgecolor=SURFACE, lw=1.5, zorder=5)
-        if few.any():
-            ax.scatter(np.array(bs)[few], np.array(means)[few], s=50, color=SURFACE, edgecolor=c, lw=1.8, zorder=5,
-                       label="DAgger with fewer than 10 rounds (small budget)")
-    ax.set_title(f"track width {w:g} m")
-    ax.set_ylim(-4, 106)
-    budget_axis(ax, budgets(w))
-for i, a in enumerate(axes):
-    if not bottom_of_column(axes, i):
-        a.set_xlabel("")
-fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
-h, l = [], []
-for a in axes:
-    for hh, ll in zip(*a.get_legend_handles_labels()):
-        if ll not in l:
-            h.append(hh); l.append(ll)
-fig.legend(h, l, loc="outside lower center", ncol=3, frameon=False)
-fig.suptitle("Crash-free rate vs. labels" if SIMPLE_FIG1 else
-             plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
+
+def performance_figure(size=None):
+    """Figure 1: performance curves."""
+    fig, axes = panels(len(WIDTHS), size)
+    for ax, w in zip(axes, WIDTHS):
+        style(ax)
+        ax.axhline(100, color=MUTED, lw=1, ls=(0, (4, 3)))
+        for method, shift in (("bc", 0.95), ("dagger", 1.05)):
+            c = METHOD_COLOR[method]
+            bs = budgets(w)
+            means, lo, hi = [], [], []
+            for n in bs:
+                v = 100 * np.array([r["crash_free"] for r in runs[(method, w, n)]])
+                if not SIMPLE_FIG1:
+                    ax.scatter([n * shift] * len(v), v, s=22, color=c, alpha=0.4, edgecolor=SURFACE, lw=1, zorder=3)
+                means.append(v.mean()); lo.append(v.min()); hi.append(v.max())
+            ax.fill_between(bs, lo, hi, color=c, alpha=0.10, lw=0)
+            ax.plot(bs, means, color=c, lw=2, zorder=4, label=METHOD_NAME[method])
+            # Hollow markers: DAgger used fewer than 10 rounds at this budget.
+            few = np.array([not SIMPLE_FIG1 and method == "dagger"
+                            and min(r["rounds"] for r in runs[(method, w, n)]) < 10 for n in bs])
+            ax.scatter(np.array(bs)[~few], np.array(means)[~few], s=50, color=c, edgecolor=SURFACE, lw=1.5, zorder=5)
+            if few.any():
+                ax.scatter(np.array(bs)[few], np.array(means)[few], s=50, color=SURFACE, edgecolor=c, lw=1.8, zorder=5,
+                           label="DAgger with fewer than 10 rounds (small budget)")
+        ax.set_title(f"track width {w:g} m")
+        ax.set_ylim(-4, 106)
+        budget_axis(ax, budgets(w))
+    for i, a in enumerate(axes):
+        if not bottom_of_column(axes, i):
+            a.set_xlabel("")
+    fig.supylabel("crash-free laps on test tracks (%)", fontsize=plotstyle.FONT, color=MUTED)
+    h, l = [], []
+    for a in axes:
+        for hh, ll in zip(*a.get_legend_handles_labels()):
+            if ll not in l:
+                h.append(hh); l.append(ll)
+    fig.legend(h, l, loc="outside lower center", ncol=3, frameon=False)
+    fig.suptitle("Crash-free rate vs. labels" if SIMPLE_FIG1 else
+                 plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
+    return fig
+
+
+fig = performance_figure()
 plotstyle.save(fig, out / "fig1_performance.png")
 plt.close(fig)
+if SIMPLE_FIG1:
+    # The same figure in the shape of a link preview image, 1200 x 630 px.
+    fig = performance_figure(size=(14, 7.35))
+    fig.get_layout_engine().set(rect=(0.012, 0.02, 0.976, 0.96))  # a margin on all sides
+    fig.savefig(out / "fig1_performance_wide.png", dpi=1200 / 14, facecolor=SURFACE)
+    plt.close(fig)
 
 # Figure 2: exchange rate vs. performance level.
 fig, ax = plt.subplots(figsize=(plotstyle.WIDTH, 5.6), facecolor=SURFACE, layout="constrained")
