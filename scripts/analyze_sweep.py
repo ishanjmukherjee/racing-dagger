@@ -17,7 +17,11 @@ labels. A level BC never
 reaches gives a lower bound on R; a level both methods clear at the smallest
 budget, or DAgger never reaches, gives none.
 
-Usage: uv run python scripts/analyze_sweep.py SWEEP_DIR OUT_DIR [TITLE_TAG]
+With ``--simple-fig1``, Figure 1 leaves out the dots for single seeds, the
+hollow markers for DAgger budgets too small for 10 rounds, and all but the
+start of its title.
+
+Usage: uv run python scripts/analyze_sweep.py SWEEP_DIR OUT_DIR [TITLE_TAG] [--simple-fig1]
 """
 
 import json
@@ -36,9 +40,11 @@ import numpy as np
 from racing_dagger import plotstyle
 from racing_dagger.plotstyle import GRID, INK, MUTED, SURFACE
 
-root, out = Path(sys.argv[1]), Path(sys.argv[2])
+args = [a for a in sys.argv[1:] if a != "--simple-fig1"]
+SIMPLE_FIG1 = "--simple-fig1" in sys.argv
+root, out = Path(args[0]), Path(args[1])
 # Optional label added to every figure title, such as the collection noise.
-TAG = f" [{sys.argv[3]}]" if len(sys.argv) > 3 else ""
+TAG = f" [{args[2]}]" if len(args) > 2 else ""
 out.mkdir(parents=True, exist_ok=True)
 
 # runs[(method, width, labels)] -> list of dicts, one per seed
@@ -209,12 +215,14 @@ for ax, w in zip(axes, WIDTHS):
         means, lo, hi = [], [], []
         for n in bs:
             v = 100 * np.array([r["crash_free"] for r in runs[(method, w, n)]])
-            ax.scatter([n * shift] * len(v), v, s=22, color=c, alpha=0.4, edgecolor=SURFACE, lw=1, zorder=3)
+            if not SIMPLE_FIG1:
+                ax.scatter([n * shift] * len(v), v, s=22, color=c, alpha=0.4, edgecolor=SURFACE, lw=1, zorder=3)
             means.append(v.mean()); lo.append(v.min()); hi.append(v.max())
         ax.fill_between(bs, lo, hi, color=c, alpha=0.10, lw=0)
         ax.plot(bs, means, color=c, lw=2, zorder=4, label=METHOD_NAME[method])
         # Hollow markers: DAgger used fewer than 10 rounds at this budget.
-        few = np.array([method == "dagger" and min(r["rounds"] for r in runs[(method, w, n)]) < 10 for n in bs])
+        few = np.array([not SIMPLE_FIG1 and method == "dagger"
+                        and min(r["rounds"] for r in runs[(method, w, n)]) < 10 for n in bs])
         ax.scatter(np.array(bs)[~few], np.array(means)[~few], s=50, color=c, edgecolor=SURFACE, lw=1.5, zorder=5)
         if few.any():
             ax.scatter(np.array(bs)[few], np.array(means)[few], s=50, color=SURFACE, edgecolor=c, lw=1.8, zorder=5,
@@ -232,7 +240,8 @@ for a in axes:
         if ll not in l:
             h.append(hh); l.append(ll)
 fig.legend(h, l, loc="outside lower center", ncol=3, frameon=False)
-fig.suptitle(plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
+fig.suptitle("Crash-free rate vs. labels" if SIMPLE_FIG1 else
+             plotstyle.wrap("Crash-free rate vs. labels. Dots: seeds; line: mean; band: seed range." + TAG))
 plotstyle.save(fig, out / "fig1_performance.png")
 plt.close(fig)
 

@@ -50,7 +50,8 @@ $PY scripts/analyze_sweep.py $O/sweep_bc_dagger $O/sweep_bc_dagger/analysis "50-
 $PY scripts/analyze_sweep.py $O/sweep_drivesel $O/sweep_drivesel/analysis "50-step rollouts"
 for n in $NOISES; do
   d=$(sweep_dir $n)
-  $PY scripts/analyze_sweep.py $d $d/analysis "collection noise $n"
+  simple=""; if [[ $n == 0 ]]; then simple=--simple-fig1; fi  # the Figure 1 in the blog post
+  $PY scripts/analyze_sweep.py $d $d/analysis "collection noise $n" $simple
   $PY scripts/plot_isotonic.py $d $d/analysis/isotonic_fit.png "collection noise $n"
 done
 
