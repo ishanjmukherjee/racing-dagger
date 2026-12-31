@@ -1,10 +1,11 @@
-"""Draw training tracks as the blog post's link preview image and thumbnail.
+"""Draw training tracks as the blog post's link preview image, thumbnail and banner.
 
 Usage: uv run python scripts/plot_track_previews.py [out_dir]
 
-Writes track_preview.png (1200 x 630 px, eight tracks) and track_thumbnail.png
-(288 x 216 px, one track, shown at a third of that size). Unlike the track grid
-of `racing_dagger.viz`, they have no text, the road is filled with the color of
+Writes track_preview.png (1200 x 630 px, eight tracks), track_thumbnail.png
+(288 x 216 px, one track, shown at a third of that size) and track_banner.png
+(1600 x 200 px, the eight tracks in a row, shown at about 0.4 times that size above
+the title). Unlike the track grid of `racing_dagger.viz`, they have no text, the road is filled with the color of
 its curvature, and the road is not to scale: it is equally wide on every track, and
 wide enough for the arrow. All of them are driven counterclockwise, so that bends into
 the track's inside are blue and bends around it are red. An arrow from a dot
@@ -98,9 +99,12 @@ if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "outputs/track_previews")
     tracks = load_split("data/tracks/train.npz").tracks
     style = Style(road=19, edge=2.6, arrow=31, head=14, stem=4.7, dot=8.8)
-    # Two rows of four: counterclockwise, with a variety of shapes. Their start lines, and that of the thumbnail's
-    # track, are on fairly straight road, where the arrow stands out.
-    grid = [(tracks[i], (165 + 290 * (n % 4), 459 - 288 * (n // 4)))
-            for n, i in enumerate([728, 989, 244, 7, 405, 915, 542, 684])]
+    # Counterclockwise, with a variety of shapes. Their start lines, and that of the thumbnail's track, are on
+    # fairly straight road, where the arrow stands out.
+    eight = [tracks[i] for i in [728, 989, 244, 7, 405, 915, 542, 684]]
+    grid = [(track, (165 + 290 * (n % 4), 459 - 288 * (n // 4))) for n, track in enumerate(eight)]
     picture((1200, 630), grid, (264, 264), style, out / "track_preview.png")
     picture((288, 216), [(tracks[459], (144, 108))], (268, 206), style, out / "track_thumbnail.png")
+    row = [(track, (100 + 200 * n, 100)) for n, track in enumerate(eight)]
+    picture((1600, 200), row, (186, 186), Style(road=16, edge=2.3, arrow=26, head=11.8, stem=4, dot=7.4),
+            out / "track_banner.png")
