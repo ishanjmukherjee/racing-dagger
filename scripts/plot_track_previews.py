@@ -5,10 +5,10 @@ Usage: uv run python scripts/plot_track_previews.py [out_dir]
 Writes track_preview.png (1200 x 630 px, eight tracks) and track_thumbnail.png
 (288 x 216 px, one track, shown at a third of that size). Unlike the track grid
 of `racing_dagger.viz`, they have no text, the road is filled with the color of
-its curvature, and all tracks have the same scale, so that the road is as wide on
-one as on another. All of them are driven counterclockwise, so that bends into
-the track's inside are blue and bends around it are red. A dot marks the start,
-and a triangle on it the direction.
+its curvature, and the road is not to scale: it is equally wide on every track, and
+wide enough for the arrow. All of them are driven counterclockwise, so that bends into
+the track's inside are blue and bends around it are red. An arrow from a dot
+at the start line shows the direction.
 """
 
 import sys
@@ -38,21 +38,22 @@ OVERSAMPLE = 4  # drawn this much larger, then scaled down, so that the colors h
 class Style:
     """Sizes in pixels."""
 
-    meter: float
+    road: float  # width, between the middles of its edges
     edge: float
+    arrow: float  # length of the arrow, from the center of the dot at the start line to the tip
     head: float  # length and width of the arrow's head
-    dot: float  # diameter of the dot at the start line, which touches the flat end of the head
+    stem: float
+    dot: float  # diameter
 
 
-def draw_track(ax: plt.Axes, track: Track, center: tuple[float, float], style: Style) -> None:
-    """Draw a track, with a dot at the start line and an arrowhead on it in the driving direction."""
-    points = np.vstack([track.left, track.right])
-    low, high = points.min(axis=0), points.max(axis=0)
-
-    def place(xy: np.ndarray) -> np.ndarray:
-        return (np.vstack([xy, xy[:1]]) - (low + high) / 2) * style.meter + np.array(center)
-
-    left, right, middle = place(track.left), place(track.right), place(track.centerline)
+def draw_track(ax: plt.Axes, track: Track, center: tuple[float, float], box: tuple[float, float],
+               style: Style) -> None:
+    """Draw a track as large as fits in a box, with an arrow from a dot at the start line in the driving direction."""
+    low, high = track.centerline.min(axis=0), track.centerline.max(axis=0)
+    scale = np.min((np.array(box) - style.road - style.edge) / (high - low))
+    middle = (track.centerline - (low + high) / 2) * scale + np.array(center)
+    left, right = middle + track.normal * style.road / 2, middle - track.normal * style.road / 2
+    left, right, middle = (np.vstack([line, line[:1]]) for line in (left, right, middle))
     pt = 72 / ax.figure.dpi  # points per pixel, as line widths are in points
     road = np.stack([left[:-1], left[1:], right[1:], right[:-1]], axis=1)
     ax.add_collection(PolyCollection(road, array=track.curvature, cmap=CURVATURE, norm=Normalize(-LIMIT, LIMIT),
@@ -60,30 +61,32 @@ def draw_track(ax: plt.Axes, track: Track, center: tuple[float, float], style: S
     for edge in (left, right):
         ax.fill(*edge.T, facecolor="none", edgecolor="k", lw=style.edge * pt, joinstyle="round", zorder=2)
 
-    # The head points along the road where the head is, so that it stays between the edges.
+    # The arrow bends with the road, so that it stays between the edges.
     distance = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(middle, axis=0), axis=1))])
 
-    def along(d: float) -> np.ndarray:
-        return np.array([np.interp(d, distance, middle[:, 0]), np.interp(d, distance, middle[:, 1])])
+    def along(d: float | np.ndarray) -> np.ndarray:
+        return np.stack([np.interp(d, distance, middle[:, 0]), np.interp(d, distance, middle[:, 1])], axis=-1)
 
-    corner = 0.08 * style.head  # radius of the rounded corners
-    base, tip = along(0.45 * style.dot + corner), along(0.45 * style.dot + style.head - 2 * corner)
+    corner = 0.08 * style.head  # radius of the head's rounded corners
+    base, tip = along(style.arrow - style.head + corner), along(style.arrow - 2 * corner)
     across = np.array([base[1] - tip[1], tip[0] - base[0]]) / np.linalg.norm(tip - base)
     half = style.head / 2 - corner
     ax.fill(*np.stack([tip, base + across * half, base - across * half]).T, facecolor="k", edgecolor="k",
             lw=2 * corner * pt, joinstyle="round", zorder=3)
+    ax.plot(*along(np.linspace(0, style.arrow - style.head / 2, 30)).T, color="k", lw=style.stem * pt,
+            solid_capstyle="butt", zorder=3)
     ax.plot(*middle[0], "o", color="k", ms=style.dot * pt, mew=0, zorder=3)
 
 
-def picture(size: tuple[int, int], tracks: list[tuple[Track, tuple[float, float]]], style: Style,
-            path: Path) -> None:
+def picture(size: tuple[int, int], tracks: list[tuple[Track, tuple[float, float]]], box: tuple[float, float],
+            style: Style, path: Path) -> None:
     """Draw tracks at their centers, in pixels from the bottom left, and save a picture of `size` pixels."""
     fig = plt.figure(figsize=(size[0] / 100, size[1] / 100), dpi=100, facecolor=BACKGROUND)
     ax = fig.add_axes((0, 0, 1, 1))
     ax.set(xlim=(0, size[0]), ylim=(0, size[1]))
     ax.axis("off")
     for track, center in tracks:
-        draw_track(ax, track, center, style)
+        draw_track(ax, track, center, box, style)
     fig.canvas.draw()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=100 * OVERSAMPLE)
@@ -94,10 +97,10 @@ def picture(size: tuple[int, int], tracks: list[tuple[Track, tuple[float, float]
 if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "outputs/track_previews")
     tracks = load_split("data/tracks/train.npz").tracks
-    # Two rows of four: counterclockwise, 479-520 m long and up to 165 m across, with a variety of shapes. Their
-    # start lines, and that of the thumbnail's track, are on fairly straight road, where the arrow stands out.
+    style = Style(road=19, edge=2.6, arrow=31, head=14, stem=4.7, dot=8.8)
+    # Two rows of four: counterclockwise, with a variety of shapes. Their start lines, and that of the thumbnail's
+    # track, are on fairly straight road, where the arrow stands out.
     grid = [(tracks[i], (165 + 290 * (n % 4), 459 - 288 * (n // 4)))
             for n, i in enumerate([728, 989, 244, 7, 405, 915, 542, 684])]
-    picture((1200, 630), grid, Style(meter=1.62, edge=2.2, head=12, dot=7), out / "track_preview.png")
-    picture((288, 216), [(tracks[459], (144, 108))], Style(meter=1.52, edge=2.6, head=13, dot=7.5),
-            out / "track_thumbnail.png")
+    picture((1200, 630), grid, (264, 264), style, out / "track_preview.png")
+    picture((288, 216), [(tracks[459], (144, 108))], (268, 206), style, out / "track_thumbnail.png")
