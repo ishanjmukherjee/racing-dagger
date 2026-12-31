@@ -27,6 +27,7 @@ $PY -m racing_dagger.sensors --out $O/sensors_demo.png
 $PY -m racing_dagger.rollout --out $O/rollout_demo.png
 $PY -m racing_dagger.viz data/tracks/train.npz --out $O/tracks_train.png
 $PY -m racing_dagger.viz data/tracks/test.npz --out $O/tracks_test.png
+$PY scripts/plot_track_previews.py $O/track_previews  # for the blog post
 
 # Expert calibration: lookahead x noise grids, and clean-driving checks per track split.
 $PY -m racing_dagger.expert --out $O/expert_calibration
